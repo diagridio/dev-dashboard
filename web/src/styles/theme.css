@@ -525,7 +525,7 @@ tr.sel:hover { background: color-mix(in srgb, var(--accent-bright) 13%, var(--su
 a.waitchip:hover, span.waitchip:has(a:hover) { border-color: var(--accent-bright); }
 a.waitchip:hover, .waitchip a:hover { text-decoration: underline; }
 a.waitchip:focus-visible, .waitchip a:focus-visible { outline: 2px solid var(--accent-bright); outline-offset: 2px; }
-.waitchip.dim { opacity: .55; }
+.waitchip.dim, .waitmore.dim { opacity: .55; }
 @media (max-width: 640px) { .metagrid { grid-template-columns: repeat(2, 1fr); } .metagrid .m.span2 { grid-column: span 2; } }
 .metagrid .k { font-family: var(--mono); font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin-bottom: 5px; }
 .metagrid .v { font-size: 13.5px; font-weight: 600; }

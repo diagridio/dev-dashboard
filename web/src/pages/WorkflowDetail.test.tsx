@@ -1668,6 +1668,29 @@ describe('WorkflowDetail — Waiting on', () => {
     expect(chip).toHaveTextContent(/^activity ChargeCard · running 9s$/)
   })
 
+  it('dims +N more when suspended', async () => {
+    serve(
+      [0, 1, 2, 3, 4, 5].map((i) => ({
+        sequenceId: i, timestamp: at(-10_000 + i), type: 'TaskScheduled', name: `Act${i}`,
+      })),
+      'Suspended',
+    )
+    renderDetail()
+    const field = await waitingField()
+    expect(within(field).getByRole('link', { name: '+2 more' })).toHaveClass('dim')
+  })
+
+  it('does not dim +N more while running', async () => {
+    serve(
+      [0, 1, 2, 3, 4, 5].map((i) => ({
+        sequenceId: i, timestamp: at(-10_000 + i), type: 'TaskScheduled', name: `Act${i}`,
+      })),
+    )
+    renderDetail()
+    const field = await waitingField()
+    expect(within(field).getByRole('link', { name: '+2 more' })).not.toHaveClass('dim')
+  })
+
   it("links an external-event wait's chip to its EventRaised row and shows the waited duration", async () => {
     serve([
       {

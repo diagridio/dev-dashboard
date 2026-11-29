@@ -110,7 +110,7 @@ export function WaitingOn(props: {
               />
             ))}
             {extra > 0 && (
-              <a className="celllink waitmore" href={`#${eventAnchorId(items[MAX_CHIPS].index)}`}>
+              <a className={`celllink waitmore${suspended ? ' dim' : ''}`} href={`#${eventAnchorId(items[MAX_CHIPS].index)}`}>
                 +{extra} more
               </a>
             )}
