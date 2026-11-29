@@ -251,6 +251,7 @@ func TestComposeScanStoppedSidecarStillDiscovered(t *testing.T) {
 	require.Equal(t, StatusStopped, results[0].DaprdStatus)
 	require.False(t, results[0].SidecarReachable)
 	require.Equal(t, 0, results[0].HTTPPort)
+	require.Empty(t, results[0].SidecarHint, "a stopped sidecar gets no publish-a-port hint")
 }
 
 // docsLayoutRunner mimics the Dapr docs compose layout: daprd joins the app's
@@ -347,4 +348,56 @@ func TestComposeAppAddr(t *testing.T) {
 		`"-app-port", "8080"`)).Scanner()()
 	require.NoError(t, err)
 	require.Empty(t, results[0].AppAddr)
+}
+
+// appJoinsDaprdRunner mimics the layout where the app joins daprd's network
+// namespace (network_mode: container:<daprd>): daprd owns and publishes ports.
+func appJoinsDaprdRunner(t *testing.T) *fakeCRT {
+	t.Helper()
+	inspect := []byte(`[
+  {
+    "Id": "dapr1", "Name": "/shop-daprd-1",
+    "State": { "Status": "running", "StartedAt": "2026-07-09T10:00:00.000000000Z" },
+    "Config": {
+      "Image": "daprio/daprd:1.15.0",
+      "Labels": { "com.docker.compose.project": "shop", "com.docker.compose.service": "daprd" },
+      "Cmd": ["./daprd", "-app-id", "shop", "-app-port", "8080"]
+    },
+    "HostConfig": { "NetworkMode": "shop_default" },
+    "NetworkSettings": { "Ports": {
+      "3500/tcp": [{"HostIp":"0.0.0.0","HostPort":"55010"}],
+      "50001/tcp": [{"HostIp":"0.0.0.0","HostPort":"55011"}],
+      "8080/tcp": [{"HostIp":"0.0.0.0","HostPort":"55012"}]} },
+    "Mounts": []
+  },
+  {
+    "Id": "app1", "Name": "/shop-app-1",
+    "State": { "Status": "running", "StartedAt": "2026-07-09T10:00:00.000000000Z" },
+    "Config": {
+      "Image": "shop-app",
+      "Labels": { "com.docker.compose.project": "shop", "com.docker.compose.service": "app" },
+      "Entrypoint": ["/app/server"]
+    },
+    "HostConfig": { "NetworkMode": "container:dapr1" },
+    "NetworkSettings": { "Ports": {} },
+    "Mounts": []
+  }
+]`)
+	return &fakeCRT{responses: map[string][]byte{
+		"ps -aq":        []byte("dapr1\napp1\n"),
+		"inspect dapr1": inspect,
+	}}
+}
+
+func TestComposeAppJoinsDaprdLayout(t *testing.T) {
+	results, err := NewComposeSource(appJoinsDaprdRunner(t)).Scanner()()
+	require.NoError(t, err)
+	require.Len(t, results, 1)
+	r := results[0]
+	require.Equal(t, 55010, r.HTTPPort)
+	require.Equal(t, 55011, r.GRPCPort)
+	require.True(t, r.SidecarReachable)
+	require.Empty(t, r.SidecarHint)
+	require.Equal(t, "app1", r.AppContainerID, "app paired via its container:<daprd> network mode")
+	require.Equal(t, "localhost:55012", r.AppAddr)
 }

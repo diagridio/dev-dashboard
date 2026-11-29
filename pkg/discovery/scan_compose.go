@@ -176,7 +176,7 @@ func (s *ComposeSource) scanOnce() ([]ScanResult, ComposeEnv, error) {
 			r.DaprdStartedAt = c.StartedAt
 		}
 		r.SidecarReachable = r.HTTPPort != 0
-		if !r.SidecarReachable {
+		if !r.SidecarReachable && c.Running {
 			r.SidecarHint = fmt.Sprintf("daprd's HTTP port %d isn't published to the host; publish port %d on the %q service",
 				args.HTTPPort, args.HTTPPort, ownerService(owner))
 		}
@@ -210,6 +210,17 @@ func (s *ComposeSource) scanOnce() ([]ScanResult, ComposeEnv, error) {
 		app, ok := byProjSvc[c.Project+"/"+appSvc]
 		if inNamespace && owner.ID != c.ID {
 			app, ok = byProjSvc[c.Project+"/"+owner.Service]
+		}
+		if !ok {
+			// App-joins-daprd layout: the app runs in daprd's namespace.
+			for _, o := range containers {
+				oc := addrmap.Container{ID: o.ID, Name: o.Name, Group: o.Project, Service: o.Service,
+					Ports: o.Ports, NetworkMode: o.NetworkMode}
+				if o.ID != c.ID && o.Project == c.Project && env.Addrs.Owner(oc).ID == c.ID {
+					app, ok = o, true
+					break
+				}
+			}
 		}
 		if args.AppPort != 0 {
 			host := args.AppChannelAddress
