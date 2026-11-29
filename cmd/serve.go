@@ -42,6 +42,9 @@ type serveDeps struct {
 	// ComposeEnv returns the compose endpoint/mount context from the last
 	// compose scan; nil when compose discovery is disabled (tests, no runtime).
 	ComposeEnv func() discovery.ComposeEnv
+	// TestcontainersEnv returns the container network context from the last
+	// Testcontainers scan; nil when that scanner is disabled.
+	TestcontainersEnv func() discovery.TestcontainersEnv
 	// ContainerLogs streams `docker logs -f` for a container id; nil when no
 	// container runtime is available.
 	ContainerLogs func(ctx context.Context, containerID string) (<-chan string, error)

@@ -249,3 +249,85 @@ func TestExtractionRetryable(t *testing.T) {
 		require.True(t, extractionRetryable(context.Background(), fmt.Errorf("wrap: %w", context.Canceled)))
 	})
 }
+
+// tcEnvInspectJSON: one session with daprd, a redis container aliased "redis"
+// publishing 6379 -> 55020, and an app container "myapp" publishing 8080 -> 55021.
+func tcEnvInspectJSON(channelArgs string) string {
+	return `[
+  {
+    "Id": "d1", "Name": "/daprd_c",
+    "State": { "Status": "running", "StartedAt": "2026-07-12T14:28:40.000000000Z" },
+    "Config": {
+      "Image": "daprio/daprd:1.18.0",
+      "Labels": { "org.testcontainers": "true", "org.testcontainers.sessionId": "sess-1" },
+      "Cmd": ["./daprd", "--app-id", "a1", ` + channelArgs + `"--app-port", "8080"]
+    },
+    "NetworkSettings": { "Ports": { "3500/tcp": [ { "HostPort": "58444" } ] } },
+    "Mounts": []
+  },
+  {
+    "Id": "r1", "Name": "/redis_c",
+    "State": { "Status": "running", "StartedAt": "2026-07-12T14:28:35.000000000Z" },
+    "Config": {
+      "Image": "redis:7",
+      "Labels": { "org.testcontainers": "true", "org.testcontainers.sessionId": "sess-1" },
+      "Cmd": ["redis-server"]
+    },
+    "NetworkSettings": {
+      "Ports": { "6379/tcp": [ { "HostPort": "55020" } ] },
+      "Networks": { "tcnet": { "Aliases": ["redis"] } }
+    },
+    "Mounts": []
+  },
+  {
+    "Id": "m1", "Name": "/myapp_c",
+    "State": { "Status": "running", "StartedAt": "2026-07-12T14:28:36.000000000Z" },
+    "Config": {
+      "Image": "myapp:1",
+      "Labels": { "org.testcontainers": "true", "org.testcontainers.sessionId": "sess-1" },
+      "Cmd": ["serve"]
+    },
+    "NetworkSettings": {
+      "Ports": { "8080/tcp": [ { "HostPort": "55021" } ] },
+      "Networks": { "tcnet": { "Aliases": ["myapp"] } }
+    },
+    "Mounts": []
+  }
+]`
+}
+
+func tcEnvRunner(channelArgs string) *fakeCRT {
+	return &fakeCRT{responses: map[string][]byte{
+		"ps -aq":     []byte("d1\nr1\nm1\n"),
+		"inspect d1": []byte(tcEnvInspectJSON(channelArgs)),
+	}}
+}
+
+func TestTestcontainersEnvAliases(t *testing.T) {
+	src := NewTestcontainersSource(tcEnvRunner(""))
+	_, err := src.Scanner()()
+	require.NoError(t, err)
+	env := src.Env()
+	got, err := env.Addrs.Resolve("sess-1", "redis:6379")
+	require.NoError(t, err)
+	require.Equal(t, "localhost:55020", got)
+	require.Equal(t, "sess-1", env.ContainerSession["daprd_c"])
+}
+
+func TestTestcontainersAppAddrContainerApp(t *testing.T) {
+	src := NewTestcontainersSource(tcEnvRunner(`"--app-channel-address", "myapp", `))
+	results, err := src.Scanner()()
+	require.NoError(t, err)
+	require.Len(t, results, 1)
+	require.Equal(t, "localhost:55021", results[0].AppAddr)
+}
+
+func TestTestcontainersAppAddrHostApp(t *testing.T) {
+	for _, args := range []string{`"--app-channel-address", "host.testcontainers.internal", `, ""} {
+		src := NewTestcontainersSource(tcEnvRunner(args))
+		results, err := src.Scanner()()
+		require.NoError(t, err)
+		require.Len(t, results, 1)
+		require.Equal(t, "127.0.0.1:8080", results[0].AppAddr, args)
+	}
+}
