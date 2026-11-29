@@ -6,10 +6,12 @@ import { ResourcesSidebar } from './components/ResourcesSidebar'
 import { CliDrawer } from './components/CliDrawer'
 import { PromoBanner } from './components/PromoBanner'
 import { getTheme, type Theme } from './lib/prefs'
+import { getCapabilities } from './lib/capabilities'
 import { trackAction, trackView } from './lib/telemetry'
 import { useDiscoveryTelemetry } from './hooks/useDiscoveryTelemetry'
 import { useKonami } from './hooks/useKonami'
 import { useCtrlKeyToggle } from './hooks/useCtrlKeyToggle'
+import { ToastProvider } from './lib/toast'
 
 interface RouteHandle {
   rumView?: string
@@ -17,8 +19,9 @@ interface RouteHandle {
 
 export function App() {
   const [theme, setTheme] = useState<Theme>(getTheme)
-  // Not persisted on purpose: Resources opens on every dashboard start.
-  const [collapsed, setCollapsed] = useState(false)
+  // Not persisted on purpose: the start state comes from the server config
+  // (open by default, collapsed with --resources-collapsed) on every dashboard start.
+  const [collapsed, setCollapsed] = useState(() => getCapabilities().resourcesCollapsed === true)
   const [hasNew, setHasNew] = useState(false)
   const [updateAvailable, setUpdateAvailable] = useState(false)
   // Easter egg: Ctrl+B swaps the Diagrid logo for the Dapr logo and hides the
@@ -74,22 +77,25 @@ export function App() {
   return (
     <SmallScreenGuard>
       <div className={appClass} data-theme={theme}>
-        <TopNav theme={theme} onThemeChange={setTheme} daprLogo={daprMode} />
-        {!daprMode && (
-          <ResourcesSidebar
-            collapsed={collapsed}
-            onCollapsedChange={setCollapsed}
-            onHasNewChange={setHasNew}
-            onUpdateAvailableChange={setUpdateAvailable}
-          />
-        )}
-        {/* tabIndex -1: programmatic focus target (e.g. after closing the promotion banner). */}
-        <main className="body" tabIndex={-1}>
-          <Outlet />
-        </main>
-        <CliDrawer context={rumView} values={cliValues} />
-        {/* Not on REPLAY (and so not in its kiosk mode): the game owns the whole frame. */}
-        {pathname !== '/replay' && <PromoBanner />}
+        {/* Inside .app so the one shared toast gets the theme tokens. */}
+        <ToastProvider>
+          <TopNav theme={theme} onThemeChange={setTheme} daprLogo={daprMode} />
+          {!daprMode && (
+            <ResourcesSidebar
+              collapsed={collapsed}
+              onCollapsedChange={setCollapsed}
+              onHasNewChange={setHasNew}
+              onUpdateAvailableChange={setUpdateAvailable}
+            />
+          )}
+          {/* tabIndex -1: programmatic focus target (e.g. after closing the promotion banner). */}
+          <main className="body" tabIndex={-1}>
+            <Outlet />
+          </main>
+          <CliDrawer context={rumView} values={cliValues} />
+          {/* Not on REPLAY (and so not in its kiosk mode): the game owns the whole frame. */}
+          {pathname !== '/replay' && getCapabilities().hidePromotion !== true && <PromoBanner />}
+        </ToastProvider>
       </div>
     </SmallScreenGuard>
   )
