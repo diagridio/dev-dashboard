@@ -16,6 +16,16 @@ export interface WorkflowFailureDetails {
   stackTrace?: string
 }
 
+export type TimerOriginKind = 'createTimer' | 'externalEvent' | 'activityRetry' | 'childWorkflowRetry'
+
+// Why the SDK created a timer; set on TimerCreated when the SDK recorded it.
+export interface TimerOrigin {
+  kind: TimerOriginKind
+  eventName?: string // externalEvent: the event the wait is for
+  taskExecutionId?: string // activityRetry: the retried activity's taskExecutionId
+  instanceId?: string // childWorkflowRetry: the retried child workflow's instance id
+}
+
 export interface WorkflowHistoryEvent {
   sequenceId: number
   timestamp: string
@@ -26,6 +36,9 @@ export interface WorkflowHistoryEvent {
   input?: string
   output?: string
   failureDetails?: WorkflowFailureDetails
+  fireAt?: string // TimerCreated: RFC 3339 fire time; absent when the wait has no timeout
+  timerOrigin?: TimerOrigin // TimerCreated
+  taskExecutionId?: string // TaskScheduled
 }
 
 export interface WorkflowExecution extends WorkflowSummary {

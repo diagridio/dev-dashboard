@@ -350,7 +350,7 @@ export function WorkflowDetail() {
     const ascending = sortHistoryForDisplay(_history)
     const ci = new Map<WorkflowHistoryEvent, number>()
     ascending.forEach((e, i) => ci.set(e, i))
-    return { canonicalIndex: ci, pairIndex: buildPairIndex(ascending) }
+    return { canonicalIndex: ci, pairIndex: buildPairIndex(ascending, _history) }
   }, [_history])
 
   // Scroll to and pulse the row referenced by the URL hash (e.g. #event-2), both
