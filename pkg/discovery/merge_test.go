@@ -85,3 +85,23 @@ func TestMergeAspireWinsKeyCollision(t *testing.T) {
 		})
 	}
 }
+
+func TestDedupKeepsStandaloneGRPCPort(t *testing.T) {
+	standalone := ScanResult{AppID: "orders", Source: SourceStandalone, GRPCPort: 61234}
+
+	got := dedupAspireWins([]ScanResult{
+		standalone,
+		{AppID: "orders", Source: SourceAspire, DaprGRPCAddr: "127.0.0.1:50001", DaprGRPCDerived: true},
+	})
+	if len(got) != 1 || got[0].DaprGRPCAddr != "127.0.0.1:61234" || got[0].DaprGRPCDerived {
+		t.Fatalf("derived: %+v", got)
+	}
+
+	got = dedupAspireWins([]ScanResult{
+		standalone,
+		{AppID: "orders", Source: SourceAspire, DaprGRPCAddr: "10.0.0.5:50001"},
+	})
+	if len(got) != 1 || got[0].DaprGRPCAddr != "10.0.0.5:50001" {
+		t.Fatalf("explicit: %+v", got)
+	}
+}

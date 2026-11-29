@@ -241,6 +241,8 @@ function AppDetailContent({ app }: { app: AppDetailType }) {
             network, and that <span className="mono">DEVDASHBOARD_APP_*_DAPR_HTTP</span> uses
             the service name that owns the network namespace
           </div>
+        ) : app.sidecarHint ? (
+          <div className="hint">sidecar unreachable — {app.sidecarHint}</div>
         ) : (
           <div className="hint">
             sidecar unreachable — publish the daprd HTTP port (e.g. <span className="mono">3500:3500</span>) in
@@ -269,7 +271,7 @@ function AppDetailContent({ app }: { app: AppDetailType }) {
         {/* Application panel */}
         <div className="panel">
           <div className="ph" style={{ display: 'flex', alignItems: 'center' }}>
-            <span className="ic" style={{ background: 'var(--surface-2)', color: 'var(--accent-bright)' }}>A</span>
+            <span className="ic" style={{ background: 'var(--surface-2)', color: 'var(--accent-fg)' }}>A</span>
             Application
             {panelActions('app', app.appStatus, `application "${app.appId}"`)}
           </div>

@@ -379,3 +379,47 @@ func TestContractScannerRejectsMalformedGRPCTLS(t *testing.T) {
 		t.Fatalf("want an error naming the variable, got %v", err)
 	}
 }
+
+func TestContractAppAddr(t *testing.T) {
+	env := map[string]string{
+		"DEVDASHBOARD_APP_COUNT":       "1",
+		"DEVDASHBOARD_APP_0_ID":        "orders",
+		"DEVDASHBOARD_APP_0_DAPR_HTTP": "http://orders-dapr:3500",
+		"DEVDASHBOARD_APP_0_APP_ADDR":  "orders:8080",
+	}
+	scan, err := NewContractScanner(envFunc(env), SourceCompose)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	got, _ := scan()
+	if got[0].AppAddr != "orders:8080" || got[0].ContractPrefix != "DEVDASHBOARD_APP_0" {
+		t.Fatalf("got addr=%q prefix=%q", got[0].AppAddr, got[0].ContractPrefix)
+	}
+
+	env["DEVDASHBOARD_APP_0_APP_ADDR"] = "http://x"
+	_, err = NewContractScanner(envFunc(env), SourceCompose)
+	if err == nil || !strings.Contains(err.Error(), "DEVDASHBOARD_APP_0_APP_ADDR") {
+		t.Fatalf("want error naming the variable, got %v", err)
+	}
+}
+
+func TestContractGRPCDerivedFlag(t *testing.T) {
+	for _, tc := range []struct {
+		grpc string
+		want bool
+	}{{"", true}, {"orders-dapr:50002", false}} {
+		scan, err := NewContractScanner(envFunc(map[string]string{
+			"DEVDASHBOARD_APP_COUNT":       "1",
+			"DEVDASHBOARD_APP_0_ID":        "orders",
+			"DEVDASHBOARD_APP_0_DAPR_HTTP": "http://orders-dapr:3500",
+			"DEVDASHBOARD_APP_0_DAPR_GRPC": tc.grpc,
+		}), SourceAspire)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, _ := scan()
+		if got[0].DaprGRPCDerived != tc.want {
+			t.Errorf("grpc %q: DaprGRPCDerived = %v, want %v", tc.grpc, got[0].DaprGRPCDerived, tc.want)
+		}
+	}
+}

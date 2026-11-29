@@ -1,4 +1,6 @@
 <Solution>
   <Project Path="AppHost/AppHost.csproj" />
   <Project Path="OrderService/OrderService.csproj" />
+  <Project Path="ActorService/ActorService.csproj" />
+  <Project Path="vendor/dashboard-aspire/Hosting.Dashboard/Hosting.Dashboard.csproj" />
 </Solution>

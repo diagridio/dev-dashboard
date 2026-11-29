@@ -3,11 +3,14 @@ package discovery
 import (
 	"context"
 	"fmt"
+	"net"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/diagridio/dev-dashboard/pkg/addrmap"
 	"github.com/diagridio/dev-dashboard/pkg/containerruntime"
 )
 
@@ -19,8 +22,6 @@ const (
 
 // ComposeProject is the host-reachable view of one compose project.
 type ComposeProject struct {
-	// ServicePorts maps service name -> container port -> published host port.
-	ServicePorts map[string]map[int]int
 	// Mounts maps container destination -> host source, merged across the
 	// project's daprd sidecars (first destination wins). Used for SQLite
 	// connection-path translation.
@@ -34,6 +35,9 @@ type ComposeEnv struct {
 	// PathProject maps each host resource/config dir found on a sidecar to its
 	// compose project name.
 	PathProject map[string]string
+	// Addrs maps in-network host:port pairs to host-reachable ones for every
+	// compose container of the scan. Nil when the scan saw no containers.
+	Addrs *addrmap.Table
 }
 
 // ProjectForPath returns the compose project owning p (p equal to, or nested
@@ -126,20 +130,21 @@ func (s *ComposeSource) scanOnce() ([]ScanResult, ComposeEnv, error) {
 		return nil, env, fmt.Errorf("compose inspect parse: %w", err)
 	}
 
-	// Index every container's published ports; index by project/service for
-	// app pairing.
+	// Index every container's published ports and network namespace; index by
+	// project/service for app pairing.
 	byProjSvc := map[string]composeContainer{}
+	table := make([]addrmap.Container, 0, len(containers))
 	for _, c := range containers {
 		byProjSvc[c.Project+"/"+c.Service] = c
-		proj, ok := env.Projects[c.Project]
-		if !ok {
-			proj = ComposeProject{ServicePorts: map[string]map[int]int{}, Mounts: map[string]string{}}
+		if _, ok := env.Projects[c.Project]; !ok {
+			env.Projects[c.Project] = ComposeProject{Mounts: map[string]string{}}
 		}
-		if len(c.Ports) > 0 {
-			proj.ServicePorts[c.Service] = c.Ports
-		}
-		env.Projects[c.Project] = proj
+		table = append(table, addrmap.Container{
+			ID: c.ID, Name: c.Name, Group: c.Project, Service: c.Service,
+			Aliases: c.Aliases, Ports: c.Ports, NetworkMode: c.NetworkMode,
+		})
 	}
+	env.Addrs = addrmap.NewTable(table)
 
 	var results []ScanResult
 	for _, c := range containers {
@@ -147,10 +152,15 @@ func (s *ComposeSource) scanOnce() ([]ScanResult, ComposeEnv, error) {
 		if !ok || args.AppID == "" {
 			continue
 		}
+		// daprd may share another container's network namespace (the Dapr
+		// docs layout); its ports are then published on that container.
+		self := addrmap.Container{ID: c.ID, Name: c.Name, Group: c.Project, Service: c.Service,
+			Ports: c.Ports, NetworkMode: c.NetworkMode}
+		owner := env.Addrs.Owner(self)
 		r := ScanResult{
 			AppID:              args.AppID,
-			HTTPPort:           c.Ports[args.HTTPPort],
-			GRPCPort:           c.Ports[args.GRPCPort],
+			HTTPPort:           hostPort(owner, c, args.HTTPPort),
+			GRPCPort:           hostPort(owner, c, args.GRPCPort),
 			AppPort:            args.AppPort,
 			Created:            c.StartedAt,
 			Command:            strings.Join(c.Argv, " "),
@@ -166,9 +176,13 @@ func (s *ComposeSource) scanOnce() ([]ScanResult, ComposeEnv, error) {
 			r.DaprdStartedAt = c.StartedAt
 		}
 		r.SidecarReachable = r.HTTPPort != 0
-		if args.ResourcesPath != "" {
-			if host, ok := TranslateMountPath(c.Mounts, args.ResourcesPath); ok {
-				r.ResourcePaths = []string{host}
+		if !r.SidecarReachable && c.Running {
+			r.SidecarHint = fmt.Sprintf("daprd's HTTP port %d isn't published to the host; publish port %d on the %q service",
+				args.HTTPPort, args.HTTPPort, ownerService(owner))
+		}
+		for _, p := range args.ResourcesPaths {
+			if host, ok := TranslateMountPath(c.Mounts, p); ok {
+				r.ResourcePaths = append(r.ResourcePaths, host)
 				env.PathProject[host] = c.Project
 			}
 		}
@@ -189,10 +203,33 @@ func (s *ComposeSource) scanOnce() ([]ScanResult, ComposeEnv, error) {
 		// Pair the app container: same project, service named by
 		// -app-channel-address (fallback: the app id).
 		appSvc := args.AppChannelAddress
+		inNamespace := isLoopbackHost(appSvc)
 		if appSvc == "" {
 			appSvc = args.AppID
 		}
-		if app, ok := byProjSvc[c.Project+"/"+appSvc]; ok {
+		app, ok := byProjSvc[c.Project+"/"+appSvc]
+		if inNamespace && owner.ID != c.ID {
+			app, ok = byProjSvc[c.Project+"/"+owner.Service]
+		}
+		if !ok {
+			// App-joins-daprd layout: the app runs in daprd's namespace.
+			for _, o := range containers {
+				oc := addrmap.Container{ID: o.ID, Name: o.Name, Group: o.Project, Service: o.Service,
+					Ports: o.Ports, NetworkMode: o.NetworkMode}
+				if o.ID != c.ID && o.Project == c.Project && env.Addrs.Owner(oc).ID == c.ID {
+					app, ok = o, true
+					break
+				}
+			}
+		}
+		if args.AppPort != 0 {
+			host := args.AppChannelAddress
+			if isLoopbackHost(host) {
+				host = ownerService(owner)
+			}
+			r.AppAddr, r.AppAddrHint = resolveAppAddr(env.Addrs, c.Project, net.JoinHostPort(host, strconv.Itoa(args.AppPort)))
+		}
+		if ok {
 			r.AppContainerID = app.ID
 			r.AppContainerName = app.Name
 			r.AppImage = app.Image
@@ -214,4 +251,31 @@ func composeStatus(running bool) string {
 		return StatusRunning
 	}
 	return StatusStopped
+}
+
+// ownerService names a container for hints and lookups: its compose service.
+func ownerService(c addrmap.Container) string {
+	if c.Service != "" {
+		return c.Service
+	}
+	return c.Name
+}
+
+// isLoopbackHost reports whether a daprd -app-channel-address is empty or
+// loopback, i.e. the app runs in daprd's own network namespace.
+func isLoopbackHost(h string) bool {
+	switch h {
+	case "", "localhost", "127.0.0.1", "::1", "[::1]", "0.0.0.0":
+		return true
+	}
+	return false
+}
+
+// hostPort returns the published host port for a daprd container port: the
+// namespace owner's mapping, else daprd's own (app-joins-daprd layout).
+func hostPort(owner addrmap.Container, c composeContainer, port int) int {
+	if hp, ok := owner.Ports[port]; ok {
+		return hp
+	}
+	return c.Ports[port]
 }
