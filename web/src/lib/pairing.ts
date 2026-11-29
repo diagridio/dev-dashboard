@@ -71,6 +71,10 @@ function pairExternalEventWaits(
       queue.push(event)
       openWaits.set(key, queue)
       waitById.set(event.sequenceId, event)
+    } else if (START_TYPES.has(event.type)) {
+      // sequenceIds restart per episode: a later start that reuses a wait's id owns
+      // that id from here on, so its TimerFired must not reach the old wait.
+      waitById.delete(event.sequenceId)
     } else if (event.type === 'EventRaised') {
       const wait = openWaits.get((event.name ?? '').toUpperCase())?.shift()
       if (wait) pair(wait, event, 'event')

@@ -213,5 +213,25 @@ describe('buildPairIndex', () => {
       expect(idx.get(0)).toEqual({ pairId: 5, role: 'start', partnerIndex: 1, durationMs: null })
       expect(idx.get(1)).toEqual({ pairId: 5, role: 'end', partnerIndex: 0, durationMs: 200 })
     })
+
+    it('forgets a wait id once a later plain TimerCreated reuses it', () => {
+      const asc = [
+        wait(3, 100, 'approve'),
+        raised(-1, 400, 'approve'),
+        ev('TimerFired', 4, 1100, 3),
+        ev('TimerCreated', 3, 1200),
+        ev('TimerFired', 5, 1500, 3),
+      ]
+      const idx = buildPairIndex(asc)
+      expect(idx.get(2)).toEqual({
+        pairId: 3,
+        role: 'end',
+        partnerIndex: null,
+        durationMs: null,
+        endReason: 'superseded',
+      })
+      expect(idx.get(3)).toEqual({ pairId: 3, role: 'start', partnerIndex: 4, durationMs: null })
+      expect(idx.get(4)).toEqual({ pairId: 3, role: 'end', partnerIndex: 3, durationMs: 300 })
+    })
   })
 })
