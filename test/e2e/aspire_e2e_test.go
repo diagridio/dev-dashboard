@@ -155,11 +155,10 @@ func runAspireAppHost(t *testing.T, apphostBin, bin string, v aspireVariant) (st
 	redisBind := "127.0.0.1"
 	if v.container {
 		image, tag := aspireDashboardImage(t)
-		// The container reads its own copy of the component, with a Redis
-		// address it can reach.
-		dashComponentsDir := t.TempDir()
-		writeAspireComponent(t, dashComponentsDir, fmt.Sprintf("host.docker.internal:%d", redisPort))
-		env = append(env, "DASH_IMAGE="+image, "DASH_IMAGE_TAG="+tag, "DASH_COMPONENTS_DIR="+dashComponentsDir)
+		// The container reads the same component the sidecars load
+		// (redisHost 127.0.0.1): under aspire container posture the dashboard
+		// itself dials loopback store hosts through host.docker.internal.
+		env = append(env, "DASH_IMAGE="+image, "DASH_IMAGE_TAG="+tag)
 		if runtime.GOOS == "linux" {
 			redisBind = "0.0.0.0"
 		}

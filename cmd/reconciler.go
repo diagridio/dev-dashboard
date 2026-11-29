@@ -61,6 +61,9 @@ type reconciler struct {
 	// Testcontainers scanner). They feed actor store matching only.
 	tcEnv   func() discovery.TestcontainersEnv
 	tcFiles func() []discovery.ExtractedFile
+	// aspireContainer is set when the dashboard runs as a container in aspire
+	// mode: translate then rewrites loopback store hosts to host.docker.internal.
+	aspireContainer bool
 
 	reconciling atomic.Bool // single-flight guard for background reconciles
 
@@ -108,8 +111,13 @@ func newReconciler(ctx context.Context, apps discovery.Service, namespace, homeD
 
 // translate rewrites a compose-project store's connection metadata to
 // host-reachable addresses. Non-compose stores (or no compose context) pass
-// through unchanged. Applied at connect/display time only — never persisted.
+// through unchanged. As an aspire container it instead rewrites loopback store
+// hosts to host.docker.internal, where the host's loopback-bound stores answer.
+// Applied at connect/display time only — never persisted.
 func (rc *reconciler) translate(c statestore.Component) statestore.Component {
+	if rc.aspireContainer {
+		return statestore.Translate(c, statestore.LoopbackHosts("host.docker.internal"), nil)
+	}
 	if rc.composeEnv == nil || c.Path == "" {
 		return c
 	}

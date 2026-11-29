@@ -120,9 +120,10 @@ switch (variant)
         var dashboard = builder.AddDiagridDashboard("dashboard",
             new DiagridDashboardConfiguration
             {
-                // A copy of the component whose redisHost the container can
-                // reach (host.docker.internal); the test writes it.
-                ComponentsPath = Required("DASH_COMPONENTS_DIR"),
+                // The component the sidecars load (redisHost 127.0.0.1): the
+                // dashboard container reaches loopback store hosts through
+                // host.docker.internal by itself.
+                ComponentsPath = componentsDir,
                 ComponentFile = "e2easpirestatestore.yaml",
                 Port = dashPort,
             },

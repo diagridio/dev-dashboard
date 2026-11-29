@@ -86,6 +86,10 @@ type serveDeps struct {
 	// Testcontainers daprd containers, for actor store matching only (never
 	// detection or election); nil when that scanner is disabled.
 	TestcontainersFiles func() []discovery.ExtractedFile
+	// AspireContainer is set when the dashboard runs as a container in aspire
+	// mode; the reconciler then reaches loopback store addresses through
+	// host.docker.internal.
+	AspireContainer bool
 }
 
 // tcExtraResources adapts the testcontainers scanner's extracted files into
@@ -134,6 +138,7 @@ func assembleOptions(ctx context.Context, deps serveDeps, dist fs.FS) (server.Op
 	// Build the reconciler that owns all apps-derived state (resource paths,
 	// detected state stores, active-store election) plus the registry and pool.
 	rc := newReconciler(ctx, appsSvc, deps.Namespace, deps.HomeDir, deps.StateStorePath, deps.HTTPClient, registry, pool, deps.ComposeEnv, deps.ResourcesPaths, deps.TestcontainersEnv, deps.TestcontainersFiles)
+	rc.aspireContainer = deps.AspireContainer
 
 	// Seed once synchronously from the boot snapshot so the first request is
 	// correct. Best-effort: an empty/failed list yields an empty derived state.

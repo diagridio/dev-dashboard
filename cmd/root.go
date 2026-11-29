@@ -67,7 +67,7 @@ func NewRootCmd() *cobra.Command {
 				return err
 			}
 			notice := postureNotice(mode, posture, inCtr, os.Getenv)
-			return runServe(cmd.Context(), mode, posture, settings, basePath, noOpen, verbose, notice)
+			return runServe(cmd.Context(), mode, posture, aspireContainer(mode, inCtr), settings, basePath, noOpen, verbose, notice)
 		},
 	}
 	c.SetVersionTemplate(fmt.Sprintf("diagrid-dev-dashboard {{.Version}} (commit %s, built %s)\n", info.Commit, info.Date))
@@ -92,7 +92,7 @@ func Execute() error {
 	return NewRootCmd().ExecuteContext(ctx)
 }
 
-func runServe(ctx context.Context, mode Mode, containerPosture bool, settings serveSettings, basePath string, noOpen, verbose bool, postureNotice string) error {
+func runServe(ctx context.Context, mode Mode, containerPosture, aspireCtr bool, settings serveSettings, basePath string, noOpen, verbose bool, postureNotice string) error {
 	writeStartupLogo(os.Stdout)
 	logger := logging.New(verbose)
 	slog.SetDefault(logger)
@@ -244,6 +244,7 @@ func runServe(ctx context.Context, mode Mode, containerPosture bool, settings se
 		AppNamespaces:       appNS,
 		ExtraResources:      extraRes,
 		TestcontainersFiles: tcFiles,
+		AspireContainer:     aspireCtr,
 	}, dist)
 	for _, close := range closers {
 		close := close
