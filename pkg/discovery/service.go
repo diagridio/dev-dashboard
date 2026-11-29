@@ -131,6 +131,10 @@ type service struct {
 	portOpen   func(port int) bool
 	// addrOpen probes host:port reachability (contract apps, in-network).
 	addrOpen func(addr string) bool
+
+	// dcpCache memoises daprdUnderDCP per daprd process (see appproc.go).
+	dcpMu    sync.Mutex
+	dcpCache map[dcpKey]bool
 }
 
 func New(scan Scanner, client *http.Client) Service {
@@ -176,6 +180,11 @@ func (s *service) List(ctx context.Context) ([]Instance, error) {
 		}(i, r)
 	}
 	wg.Wait()
+	seen := make(map[int]bool, len(results))
+	for _, r := range results {
+		seen[r.DaprdPID] = true
+	}
+	s.pruneDCPCache(seen)
 	sort.SliceStable(out, func(a, b int) bool {
 		if out[a].AppID != out[b].AppID {
 			return out[a].AppID < out[b].AppID
@@ -414,7 +423,7 @@ func (s *service) enrich(ctx context.Context, r ScanResult) Instance {
 		in.Command = md.AppCommand
 	}
 	in.Runtime, in.IsAspire = appRuntime(in.Command, in.AppPort, s.appProc)
-	if !in.IsAspire && in.Source == SourceStandalone && daprdUnderDCP(in.DaprdPID, s.appProc) {
+	if !in.IsAspire && in.Source == SourceStandalone && s.daprdUnderDCPCached(in.DaprdPID) {
 		in.IsAspire = true
 	}
 	// Orphan: nothing supervises this daprd and its app is gone. Aspire is

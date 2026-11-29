@@ -19,7 +19,7 @@ type fakeResolver struct {
 func (f fakeResolver) CommandForPort(int) (string, bool) { return f.cmd, f.ok }
 func (f fakeResolver) PIDForPort(int) (int, bool)        { return 0, false }
 func (f fakeResolver) ParentPID(int) (int, bool)         { return 0, false }
-func (f fakeResolver) ParentCommand(int) (string, bool)  { return "", false }
+func (f fakeResolver) CommandForPID(int) (string, bool)  { return "", false }
 
 func TestAppRuntime(t *testing.T) {
 	t.Run("known primary command — no fallback needed", func(t *testing.T) {
@@ -98,13 +98,73 @@ func (f fakeTreeResolver) ParentPID(pid int) (int, bool) {
 	p, ok := f.ppid[pid]
 	return p, ok
 }
-func (f fakeTreeResolver) ParentCommand(pid int) (string, bool) {
-	p, ok := f.ppid[pid]
-	if !ok {
-		return "", false
-	}
-	c, ok := f.cmd[p]
+func (f fakeTreeResolver) CommandForPID(pid int) (string, bool) {
+	c, ok := f.cmd[pid]
 	return c, ok
+}
+
+// countingTree wraps fakeTreeResolver and counts ancestry lookups.
+type countingTree struct {
+	fakeTreeResolver
+	calls *int
+}
+
+func (c countingTree) ParentPID(pid int) (int, bool) {
+	*c.calls++
+	return c.fakeTreeResolver.ParentPID(pid)
+}
+func (c countingTree) CommandForPID(pid int) (string, bool) {
+	*c.calls++
+	return c.fakeTreeResolver.CommandForPID(pid)
+}
+
+func TestDaprdAncestryWalkedOncePerProcess(t *testing.T) {
+	calls := 0
+	tree := fakeTreeResolver{
+		listener: "dotnet OrderService.dll",
+		ppid:     map[int]int{200: 100, 100: 50},
+		cmd:      map[int]string{100: "dapr run --app-id order", 50: "-zsh"},
+	}
+	svc := New(standaloneScan(stubSidecar(t, ""), 8080), &http.Client{Timeout: time.Second}).(*service)
+	start := time.Unix(1700000000, 0)
+	svc.procStart = func(int) (time.Time, bool) { return start, true }
+	svc.appProc = countingTree{tree, &calls}
+	for i := 0; i < 2; i++ {
+		items, err := svc.List(context.Background())
+		require.NoError(t, err)
+		require.Len(t, items, 1)
+		require.False(t, items[0].IsAspire)
+	}
+	// Once per daprd: ParentPID(daprd), command(parent), ParentPID(parent),
+	// command(grandparent) is 4 lookups; the second List adds none.
+	require.LessOrEqual(t, calls, 4)
+	first := calls
+
+	// A reused PID (new start time) is walked again.
+	start = start.Add(time.Hour)
+	_, err := svc.List(context.Background())
+	require.NoError(t, err)
+	require.Greater(t, calls, first)
+}
+
+func TestDaprdUnderDCPEdges(t *testing.T) {
+	cases := []struct {
+		name string
+		ppid map[int]int
+		cmd  map[int]string
+		want bool
+	}{
+		{"ParentPID fails", map[int]int{}, map[int]string{100: dcpCmdLine}, false},
+		{"parent pid zero", map[int]int{200: 0}, map[int]string{0: dcpCmdLine}, false},
+		{"parent command unknown, DCP grandparent", map[int]int{200: 100, 100: 50}, map[int]string{50: dcpCmdLine}, true},
+		{"DCP great-grandparent only", map[int]int{200: 100, 100: 50, 50: 10},
+			map[int]string{100: "dapr run", 50: "-zsh", 10: dcpCmdLine}, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			require.Equal(t, c.want, daprdUnderDCP(200, fakeTreeResolver{ppid: c.ppid, cmd: c.cmd}))
+		})
+	}
 }
 
 func isAspireFor(t *testing.T, r appProcResolver) bool {
@@ -143,4 +203,13 @@ func TestIsAspireNotForPlainDaprRun(t *testing.T) {
 		ppid:     map[int]int{200: 100, 100: 50},
 		cmd:      map[int]string{100: "dapr run --app-id order", 50: "-zsh"},
 	}))
+}
+
+func TestDCPCacheEvictsVanishedDaprd(t *testing.T) {
+	svc := &service{procStart: func(int) (time.Time, bool) { return time.Unix(1, 0), true }, appProc: fakeTreeResolver{}}
+	svc.daprdUnderDCPCached(200)
+	svc.daprdUnderDCPCached(201)
+	require.Len(t, svc.dcpCache, 2)
+	svc.pruneDCPCache(map[int]bool{200: true})
+	require.Len(t, svc.dcpCache, 1)
 }
