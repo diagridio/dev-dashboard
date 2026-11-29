@@ -1046,6 +1046,81 @@ describe('EventRow', () => {
     expect(screen.getByText('child boom')).toBeInTheDocument()
     expect(screen.queryByText('Stack trace')).toBeNull()
   })
+
+  it('shows the timer label in the name cell', () => {
+    const { container } = render(
+      <EventRow
+        event={{
+          type: 'TimerCreated', sequenceId: 3, timestamp: '2026-06-28T10:00:01.000Z',
+          timerOrigin: { kind: 'externalEvent', eventName: 'approve' },
+        }}
+        createdAt={createdAt}
+        isNewest={false}
+        toast={stubToast}
+        anchorId="event-1"
+        appId="order"
+        timerText="wait for event approve · no timeout"
+      />,
+    )
+    const label = screen.getByText('wait for event approve · no timeout')
+    expect(label).toHaveClass('muted')
+    expect(container.querySelector('.evnamecell')).toContainElement(label)
+  })
+
+  it('labels a superseded TimerFired', () => {
+    const { container } = render(
+      <EventRow
+        event={{ type: 'TimerFired', sequenceId: 7, timestamp: '2026-06-28T10:00:09.000Z', scheduledId: 3 }}
+        createdAt={createdAt}
+        isNewest={false}
+        toast={stubToast}
+        anchorId="event-5"
+        appId="order"
+        pair={{ pairId: 3, role: 'end', partnerIndex: null, durationMs: null, endReason: 'superseded' }}
+      />,
+    )
+    expect(screen.getByText('timeout no longer needed')).toBeInTheDocument()
+    expect(container.querySelector('[title="No matching scheduled event"]')).toBeNull()
+    expect(container.querySelector('.pairchip')).toBeNull()
+    // No partner, so the row isn't selectable.
+    expect(container.querySelector('.selectable')).toBeNull()
+  })
+
+  it('shows ticking elapsed time on an open start row', () => {
+    const now = Date.parse('2026-06-28T10:02:00.000Z')
+    const openSince = new Date(now - 64_000).toISOString()
+    const { container } = render(
+      <EventRow
+        event={{ type: 'TaskScheduled', sequenceId: 3, timestamp: openSince, name: 'ChargeCard' }}
+        createdAt={createdAt}
+        isNewest={false}
+        toast={stubToast}
+        anchorId="event-1"
+        appId="order"
+        pair={{ pairId: 3, role: 'start', partnerIndex: null, durationMs: null }}
+        openSince={openSince}
+        now={now}
+      />,
+    )
+    expect(container.querySelector('.pairchip')).toHaveTextContent(/^#3 · 1m 04s$/)
+    expect(container.querySelector('.ev')).toHaveClass('open')
+  })
+
+  it('shows no elapsed time and no open class without openSince', () => {
+    const { container } = render(
+      <EventRow
+        event={{ type: 'TaskScheduled', sequenceId: 3, timestamp: '2026-06-28T10:00:01.000Z', name: 'Loser' }}
+        createdAt={createdAt}
+        isNewest={false}
+        toast={stubToast}
+        anchorId="event-1"
+        appId="order"
+        pair={{ pairId: 3, role: 'start', partnerIndex: null, durationMs: null }}
+      />,
+    )
+    expect(container.querySelector('.pairchip')).toHaveTextContent(/^#3$/)
+    expect(container.querySelector('.ev')).not.toHaveClass('open')
+  })
 })
 
 describe('WorkflowDetail — pair selection', () => {
@@ -1504,6 +1579,69 @@ describe('WorkflowDetail — Waiting on', () => {
     expect(chips(field)).toHaveLength(4)
     const more = within(field).getByRole('link', { name: '+2 more' })
     expect(more).toHaveAttribute('href', '#event-5')
+  })
+
+  it("links an external-event wait's chip to its EventRaised row and shows the waited duration", async () => {
+    serve([
+      {
+        sequenceId: 0, timestamp: at(-30_000), type: 'TimerCreated',
+        timerOrigin: { kind: 'externalEvent', eventName: 'approve' }, fireAt: at(570_000),
+      },
+      { sequenceId: -1, timestamp: at(-10_000), type: 'EventRaised', name: 'approve' },
+    ])
+    renderDetail()
+    const waitRow = await waitFor(() => {
+      const el = document.getElementById('event-1')
+      if (!el) throw new Error('no row')
+      return el
+    })
+    expect(waitRow).toHaveTextContent('wait for event approve · timeout 10m 00s')
+    const startChip = within(waitRow).getByRole('link', { name: 'Jump to result' })
+    expect(startChip).toHaveAttribute('href', '#event-2')
+    const raisedRow = document.getElementById('event-2')!
+    const endChip = within(raisedRow).getByRole('link', { name: 'Jump to scheduled' })
+    expect(endChip).toHaveAttribute('href', '#event-1')
+    expect(endChip).toHaveTextContent('#0 ↑ 20s')
+  })
+
+  it('marks open start rows with a ticking elapsed chip while running', async () => {
+    serve([{ sequenceId: 0, timestamp: at(-64_000), type: 'TaskScheduled', name: 'ChargeCard' }])
+    renderDetail()
+    await waitingField()
+    const openRow = document.getElementById('event-1')!
+    expect(openRow).toHaveClass('open')
+    expect(openRow.querySelector('.pairchip')).toHaveTextContent(/^#0 · 1m 04s$/)
+  })
+
+  it('does not mark open start rows once the workflow is terminal', async () => {
+    serve([{ sequenceId: 0, timestamp: at(-64_000), type: 'TaskScheduled', name: 'Loser' }], 'Completed')
+    renderDetail()
+    await waitFor(() => expect(document.getElementById('event-1')).not.toBeNull())
+    const loser = document.getElementById('event-1')!
+    expect(loser).not.toHaveClass('open')
+    expect(loser.querySelector('.pairchip')).toHaveTextContent(/^#0$/)
+  })
+
+  it('keeps a superseded TimerFired out of its wait\'s pair hover', async () => {
+    serve([
+      {
+        sequenceId: 0, timestamp: at(-30_000), type: 'TimerCreated',
+        timerOrigin: { kind: 'externalEvent', eventName: 'approve' }, fireAt: at(-5_000),
+      },
+      { sequenceId: -1, timestamp: at(-10_000), type: 'EventRaised', name: 'approve' },
+      { sequenceId: 1, timestamp: at(-5_000), type: 'TimerFired', scheduledId: 0, fireAt: at(-5_000) },
+    ])
+    renderDetail()
+    await waitFor(() => expect(document.getElementById('event-3')).not.toBeNull())
+    const superseded = document.getElementById('event-3')!
+    expect(superseded).toHaveTextContent('timeout no longer needed')
+    const startChip = within(document.getElementById('event-1')!).getByRole('link', { name: 'Jump to result' })
+    act(() => {
+      startChip.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    })
+    await waitFor(() => expect(document.getElementById('event-1')).toHaveClass('pair-hover'))
+    expect(document.getElementById('event-2')).toHaveClass('pair-hover')
+    expect(superseded).not.toHaveClass('pair-hover')
   })
 
   it('shows due when a countdown has passed', async () => {

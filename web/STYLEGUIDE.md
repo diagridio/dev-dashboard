@@ -440,7 +440,9 @@ scrollbars.
 - Payloads go in `.evbody` (`.lbl` / `.lblrow` captions + bounded `CodeBlock`).
 - Related-event pairing: `a.pairchip` / `span.pairchip` (`.pending` dashed),
   with `.ev.pair-hover` / `.ev.pair-selected` highlight states; `.retrybadge`
-  flags retries.
+  flags retries. `.ev.open` marks a start row still waiting while the instance
+  runs (a `--run-fg` ring on its node; its pending chip shows the elapsed time),
+  and `.evtimer` is the muted timer label after a `TimerCreated` row's name.
 - Waiting on (workflow detail meta grid): `.waitchip` link chips, each with a
   `--run-fg` dot, wrapped in `.waitchips`; `.waitchip.dim` fades them while the
   instance is suspended. Chips wrap (never clip) on narrow screens so a child

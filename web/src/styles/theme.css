@@ -586,6 +586,8 @@ details.evd > summary::-webkit-details-marker { display: none; }
 .evnamecell { grid-column: 3; display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .evchildlink { font-family: var(--mono); font-size: 10px; color: var(--text); text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .evchildlink:hover { text-decoration: underline; }
+/* Timer label after the event name (TimerCreated rows): what the timer is for. */
+.evtimer { font-family: var(--mono); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .evtag { grid-column: 4; font-family: var(--mono); font-size: 10px; color: var(--muted); display: flex; gap: 8px; align-items: center; white-space: nowrap; }
 a.pairchip, span.pairchip {
   font-family: var(--mono); font-size: 10px; color: var(--muted);
@@ -598,6 +600,8 @@ a.pairchip { cursor: pointer; color: var(--text); }
 a.pairchip:hover { border-color: var(--accent-bright); text-decoration: underline; }
 a.pairchip:focus-visible { outline: 2px solid var(--accent-bright); outline-offset: 2px; }
 span.pairchip.pending { border-style: dashed; color: var(--faint); cursor: default; }
+/* Open start row (still waiting while the workflow runs): a running-colour ring on its node. */
+.ev.open .node { box-shadow: 0 0 0 2px var(--run-fg); }
 .ev.pair-hover::after {
   content: "";
   position: absolute;
