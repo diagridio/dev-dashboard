@@ -73,19 +73,22 @@ type Instance struct {
 	DaprdStartedAt string `json:"daprdStartedAt,omitempty"` // RFC3339 UTC; "" when stopped/unknown
 	// SidecarOrphaned marks a standalone daprd with no supervising dapr CLI
 	// and no live app (e.g. an external stop missed a detached sidecar).
-	SidecarOrphaned    bool           `json:"sidecarOrphaned,omitempty"`
-	Age                string         `json:"age"`     // human, e.g. "14m"
-	Created            string         `json:"created"` // local time string
-	RunTemplate        string         `json:"runTemplate"`
-	ResourcePaths      []string       `json:"resourcePaths"`
-	ConfigPath         string         `json:"configPath"`
-	AppLogPath         string         `json:"appLogPath"`
-	DaprdLogPath       string         `json:"daprdLogPath"`
-	AppLogFormat       string         `json:"appLogFormat,omitempty"`   // "" / "plain" / "dcp"
-	DaprdLogFormat     string         `json:"daprdLogFormat,omitempty"` // "" / "plain" / "dcp"
-	Command            string         `json:"command"`
-	RuntimeVersion     string         `json:"runtimeVersion"` // from metadata; "" if unavailable
-	MetadataOK         bool           `json:"metadataOk"`     // false if /v1.0/metadata failed
+	SidecarOrphaned bool     `json:"sidecarOrphaned,omitempty"`
+	Age             string   `json:"age"`     // human, e.g. "14m"
+	Created         string   `json:"created"` // local time string
+	RunTemplate     string   `json:"runTemplate"`
+	ResourcePaths   []string `json:"resourcePaths"`
+	ConfigPath      string   `json:"configPath"`
+	AppLogPath      string   `json:"appLogPath"`
+	DaprdLogPath    string   `json:"daprdLogPath"`
+	AppLogFormat    string   `json:"appLogFormat,omitempty"`   // "" / "plain" / "dcp"
+	DaprdLogFormat  string   `json:"daprdLogFormat,omitempty"` // "" / "plain" / "dcp"
+	Command         string   `json:"command"`
+	RuntimeVersion  string   `json:"runtimeVersion"` // from metadata; "" if unavailable
+	// MetadataAppID is the app id the sidecar reports in /v1.0/metadata. It
+	// can differ from AppID (a contract label) and is what state keys use.
+	MetadataAppID      string         `json:"metadataAppId,omitempty"`
+	MetadataOK         bool           `json:"metadataOk"` // false if /v1.0/metadata failed
 	Actors             []ActorType    `json:"actors,omitempty"`
 	Subscriptions      []Subscription `json:"subscriptions,omitempty"`
 	Components         []Component    `json:"components,omitempty"`
@@ -95,4 +98,13 @@ type Instance struct {
 	Placement          string         `json:"placement,omitempty"`
 	ActorRuntimeStatus string         `json:"actorRuntimeStatus,omitempty"`
 	ActorHostReady     bool           `json:"actorHostReady"`
+}
+
+// StateAppID is the app id that prefixes this instance's state keys: the one
+// the sidecar reports when known, AppID otherwise.
+func (in Instance) StateAppID() string {
+	if in.MetadataAppID != "" {
+		return in.MetadataAppID
+	}
+	return in.AppID
 }

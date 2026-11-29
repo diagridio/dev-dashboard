@@ -314,7 +314,7 @@ func (s *Service) Type(ctx context.Context, key, actorType string) (TypeDetail, 
 			return
 		}
 		var err error
-		items, truncated, err = scanState(ctx, svc, in.AppID, actorType+"||")
+		items, truncated, err = scanState(ctx, svc, in.StateAppID(), actorType+"||")
 		if err != nil {
 			stateErr = &Unavailable{Reason: err.Error()}
 		}
@@ -357,7 +357,7 @@ func (s *Service) Actor(ctx context.Context, key, actorType, actorID string) (Ac
 			return
 		}
 		d.StoreID = id
-		items, truncated, err := scanState(ctx, svc, in.AppID, actorType+"||"+actorID+"||")
+		items, truncated, err := scanState(ctx, svc, in.StateAppID(), actorType+"||"+actorID+"||")
 		if err != nil {
 			d.StateUnavailable = &Unavailable{Reason: err.Error()}
 			return

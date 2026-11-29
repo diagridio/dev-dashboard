@@ -315,6 +315,7 @@ func (s *service) enrich(ctx context.Context, r ScanResult) Instance {
 	}
 	in.MetadataOK = true
 	in.RuntimeVersion = md.RuntimeVersion
+	in.MetadataAppID = md.ID
 	in.AppPID = md.AppPID
 	in.Actors = md.Actors
 	in.Subscriptions = md.Subscriptions

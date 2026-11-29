@@ -473,3 +473,26 @@ func TestRemindersHintNamesGRPCVar(t *testing.T) {
 		}
 	}
 }
+
+func TestStateKeysUseMetadataAppID(t *testing.T) {
+	store := &fakeStore{items: []state.Item{{LogicalKey: "Deck||d1||cards"}}}
+	svc := newTestService(t, &svcSched{}, store, nil, func(b discovery.Instance) []discovery.Instance {
+		b.AppID, b.InstanceKey, b.MetadataAppID = "orders", "orders", "orderservice"
+		b.Actors = []discovery.ActorType{{Type: "Deck", Count: 1}}
+		return []discovery.Instance{b}
+	})
+	if _, err := svc.Type(context.Background(), "orders", "Deck"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Actor(context.Background(), "orders", "Deck", "d1"); err != nil {
+		t.Fatal(err)
+	}
+	if len(store.queries) != 2 {
+		t.Fatalf("queries: %+v", store.queries)
+	}
+	for _, q := range store.queries {
+		if q.AppID != "orderservice" {
+			t.Fatalf("state service asked for %q, want orderservice", q.AppID)
+		}
+	}
+}
