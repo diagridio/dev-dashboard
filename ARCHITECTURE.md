@@ -167,17 +167,20 @@ threads through everything.
 | `--statestore` | `""` | Explicit state-store component YAML; disables auto-detection |
 | `--namespace` | `default` | Dapr namespace for workflow state keys |
 | `--verbose` | `false` | Emit diagnostic slog output to stderr |
+| `--no-promotion` | `false` | Hide the promotion banner; `/api/news` omits `promotion` (env: `DEVDASHBOARD_NO_PROMOTION=true`, flag wins) |
+| `--resources-collapsed` | `false` | Start with the Resources sidebar collapsed (env: `DEVDASHBOARD_RESOURCES_COLLAPSED=true`, flag wins) |
 
 The only subcommand is `update [version]` (self-update). (`cmd/workflow.go` is not a
 subcommand — it holds the store-election and target-resolution helpers used by the
 reconciler.)
 
-Environment variables read at startup: `DEVDASHBOARD_MODE` (same as `--mode`),
-`DEVDASHBOARD_APP_*` (env contract, aspire or compose), `DEVDASHBOARD_ALLOWED_HOSTS` (Host allowlist in
-container posture), `DEVDASHBOARD_TELEMETRY_OPTOUT`, `DEVDASHBOARD_NEWS_FEED_URL` (dev-only:
-replace the diagrid.io product feed with a local file or URL, re-read every 5s; an invalid
-value fails startup — see `docs/testing-promotion-banner.md`), and `DASH_CONTAINER_RUNTIME`
-(force `docker` / `podman`).
+Environment variables read at startup: `DEVDASHBOARD_MODE` (same as `--mode`), `DEVDASHBOARD_APP_*`
+(env contract, aspire or compose), `DEVDASHBOARD_ALLOWED_HOSTS` (Host allowlist in container
+posture), `DEVDASHBOARD_TELEMETRY_OPTOUT`, `DEVDASHBOARD_NO_PROMOTION` (same as `--no-promotion`:
+hides the promotion banner), `DEVDASHBOARD_RESOURCES_COLLAPSED` (same as `--resources-collapsed`:
+Resources sidebar starts collapsed), `DEVDASHBOARD_NEWS_FEED_URL` (dev-only: replace the diagrid.io
+product feed with a local file or URL, re-read every 5s; an invalid value fails startup — see
+`docs/testing-promotion-banner.md`), and `DASH_CONTAINER_RUNTIME` (force `docker` / `podman`).
 
 ### `serve` boot sequence (`cmd/root.go` `runServe` → `cmd/serve.go` `assembleOptions`)
 
@@ -450,7 +453,7 @@ absolute path. Each result is then
   to find the backing file; for Aspire/DCP apps, parse the DCP session directory to locate
   the per-resource log files.
 
-A second scanner, `ComposeSource` (`scan_compose.go`), discovers Dapr apps running under **docker compose**: it lists compose-labelled containers (`ps -q --filter label=com.docker.compose.project`), batch-inspects them, and treats any container whose argv invokes `daprd` as a sidecar — app id and ports come from the daprd flags, host-reachable ports from the published port bindings, and resource/config paths from the bind-mount table (host side). The paired app container is matched by compose service name (`-app-channel-address`, falling back to the app id). Sidecars without a published HTTP port are listed but marked `sidecarReachable=false` and skip health/metadata probes (the UI shows a publish-port hint). The compose scan is cached for ~2s behind a ~3s exec timeout. The scanner also exposes a per-project **endpoint map** (`ComposeEnv`) — compose service → published host ports, plus mount tables — which the reconciler uses to **translate** detected state-store addresses (e.g. `postgres-db:5432` → `localhost:5432`) at connect time via `statestore.Translate`; translation is in-memory only, never persisted. Compose app logs stream from `docker logs -f` (`Options.ContainerLogs`) instead of file tailing.
+A second scanner, `ComposeSource` (`scan_compose.go`), discovers Dapr apps running under **docker compose**: it lists compose-labelled containers (`ps -q --filter label=com.docker.compose.project`), batch-inspects them, and treats any container whose argv invokes `daprd` as a sidecar — app id and ports come from the daprd flags, host-reachable ports from the published port bindings, and resource/config paths from the bind-mount table (host side). The paired app container is matched by compose service name (`-app-channel-address`, falling back to the app id). Sidecars without a published HTTP port are listed but marked `sidecarReachable=false` and skip health/metadata probes (the UI shows a publish-port hint). The compose scan is cached for ~2s behind a ~3s exec timeout. The scanner also exposes a per-project **endpoint map** (`ComposeEnv`) — compose service → published host ports, plus mount tables — which the reconciler uses to **translate** detected state-store addresses (e.g. `postgres-db:5432` → `localhost:5432`) at connect time via `statestore.Translate`; translation is in-memory only, never persisted. The same hook covers aspire mode when the dashboard runs as a container (`aspireContainer` in `cmd/mode.go`, passed to the reconciler as one flag): `translate` then rewrites loopback store hosts (`localhost`, `127.0.0.1`, `::1`) to `host.docker.internal` with the same port (`statestore.LoopbackHosts`), so a component written for a host `daprd` is reachable from the container. Compose container posture and an aspire host executable pass addresses through. Compose app logs stream from `docker logs -f` (`Options.ContainerLogs`) instead of file tailing.
 
 A third scanner, `TestcontainersSource` (`scan_testcontainers.go`), discovers **Dapr Testcontainers** sessions (e.g. Spring Boot apps run with `mvn spring-boot:test-run` and `dapr-spring-boot-starter-test`): it lists `org.testcontainers=true`-labelled containers and keeps those whose argv invokes `daprd` (which naturally excludes ryuk/placement/scheduler helpers). The daprd container publishes its HTTP/gRPC ports to **random host ports on every run**, so port mappings are re-read each poll. Unlike compose, the paired app is a **host process** (reached via `host.testcontainers.internal`): enrichment probes the app port for liveness and resolves the listener's command and PID (`appproc.go`) for runtime inference, App PID, and uptime. The scanner also extracts the container's `--resources-path` YAML as a tar stream (`cp <id>:<dir> -`, `tar_extract.go` — no shell needed, distroless-safe; cached per container ID, evicted on departure, transient failures retried) and exposes it via `Files()` for the resources extras provider (see Resources below). Lifecycle actions are refused for these apps — ryuk owns the containers, the test process owns the app. All scanners are combined with `Merge` (one failing source never hides the others).
 
@@ -538,6 +541,13 @@ the endpoint asks for TLS (`SidecarEndpoint.TLS`, from a contract app's
 `DEVDASHBOARD_APP_<i>_DAPR_GRPC_TLS` or an `https` `DAPR_HTTP`), verified against the
 system roots; TLS and plaintext connections to one address are cached separately
 (`ConnFor`), and binary-store reads use the same flag.
+
+`DEVDASHBOARD_APP_<i>_DAPR_GRPC` is not compose-only: aspire mode also dials it for actor
+reminders and timers. When it is unset the address is derived from `DAPR_HTTP` (port 50001),
+flagged `DaprGRPCDerived`, and an unreachable sidecar then names the variable to set (a
+standalone result for the same app lends its real gRPC port when the two collide).
+`DEVDASHBOARD_APP_<i>_APP_ADDR` (`host:port`) is where the dashboard reaches the app for
+`/dapr/config` (actor idle timeout, reentrancy); without it the config row names the variable.
 
 **To add a workflow field:** add it to the types (`types.go`) and extract it in
 `decode.go`. **To add a store backend:** add a case in `statestore.New` and satisfy the

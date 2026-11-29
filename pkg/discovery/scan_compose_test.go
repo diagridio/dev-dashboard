@@ -97,8 +97,8 @@ func TestComposeSourceScan(t *testing.T) {
 	}
 
 	env := src.Env()
-	if env.Projects["saga"].ServicePorts["postgres-db"][5432] != 5432 {
-		t.Fatalf("endpoint map: %+v", env.Projects)
+	if got, err := env.Addrs.Resolve("saga", "postgres-db:5432"); err != nil || got != "localhost:5432" {
+		t.Fatalf("endpoint map: %q %v", got, err)
 	}
 	if proj, ok := env.ProjectForPath("/Users/dev/saga/components/statestore.yaml"); !ok || proj != "saga" {
 		t.Fatalf("ProjectForPath: %q %v", proj, ok)
@@ -251,4 +251,173 @@ func TestComposeScanStoppedSidecarStillDiscovered(t *testing.T) {
 	require.Equal(t, StatusStopped, results[0].DaprdStatus)
 	require.False(t, results[0].SidecarReachable)
 	require.Equal(t, 0, results[0].HTTPPort)
+	require.Empty(t, results[0].SidecarHint, "a stopped sidecar gets no publish-a-port hint")
+}
+
+// docsLayoutRunner mimics the Dapr docs compose layout: daprd joins the app's
+// network namespace (network_mode: container:<app>) and publishes nothing.
+func docsLayoutRunner(t *testing.T, appPorts string, daprdArgs string) *fakeCRT {
+	t.Helper()
+	inspect := []byte(`[
+  {
+    "Id": "dapr1", "Name": "/shop-daprd-1",
+    "State": { "Status": "running", "StartedAt": "2026-07-09T10:00:00.000000000Z" },
+    "Config": {
+      "Image": "daprio/daprd:1.15.0",
+      "Labels": { "com.docker.compose.project": "shop", "com.docker.compose.service": "daprd" },
+      "Cmd": ["./daprd", "-app-id", "shop", ` + daprdArgs + `]
+    },
+    "HostConfig": { "NetworkMode": "container:app1" },
+    "NetworkSettings": { "Ports": {} },
+    "Mounts": []
+  },
+  {
+    "Id": "app1", "Name": "/shop-app-1",
+    "State": { "Status": "running", "StartedAt": "2026-07-09T10:00:00.000000000Z" },
+    "Config": {
+      "Image": "shop-app",
+      "Labels": { "com.docker.compose.project": "shop", "com.docker.compose.service": "app" },
+      "Entrypoint": ["/app/server"]
+    },
+    "HostConfig": { "NetworkMode": "shop_default" },
+    "NetworkSettings": { "Ports": ` + appPorts + ` },
+    "Mounts": []
+  }
+]`)
+	return &fakeCRT{responses: map[string][]byte{
+		"ps -aq":        []byte("dapr1\napp1\n"),
+		"inspect dapr1": inspect,
+	}}
+}
+
+func TestComposeDocsLayoutSidecarPorts(t *testing.T) {
+	crt := docsLayoutRunner(t, `{
+      "3500/tcp": [{"HostIp":"0.0.0.0","HostPort":"55010"}],
+      "50001/tcp": [{"HostIp":"0.0.0.0","HostPort":"55011"}]}`, `"-app-port", "8080"`)
+	results, err := NewComposeSource(crt).Scanner()()
+	require.NoError(t, err)
+	require.Len(t, results, 1)
+	r := results[0]
+	require.Equal(t, 55010, r.HTTPPort)
+	require.Equal(t, 55011, r.GRPCPort)
+	require.True(t, r.SidecarReachable)
+	require.Empty(t, r.SidecarHint)
+	require.Equal(t, "app1", r.AppContainerID, "namespace owner is the app container")
+}
+
+func TestComposeDocsLayoutUnpublished(t *testing.T) {
+	crt := docsLayoutRunner(t, `{}`, `"-app-port", "8080"`)
+	results, err := NewComposeSource(crt).Scanner()()
+	require.NoError(t, err)
+	require.Len(t, results, 1)
+	r := results[0]
+	require.False(t, r.SidecarReachable)
+	require.Contains(t, r.SidecarHint, "3500")
+	require.Contains(t, r.SidecarHint, "app")
+}
+
+func TestComposeAppLayoutUnchanged(t *testing.T) {
+	src := NewComposeSource(newFakeCRT(t))
+	results, err := src.Scanner()()
+	require.NoError(t, err)
+	require.Len(t, results, 1)
+	r := results[0]
+	require.Equal(t, 3500, r.HTTPPort)
+	require.Equal(t, 0, r.GRPCPort)
+	require.True(t, r.SidecarReachable)
+}
+
+func TestComposeRepeatedResourcesPath(t *testing.T) {
+	crt := newFakeCRT(t)
+	inspect := string(crt.responses["inspect aaa111"])
+	inspect = strings.Replace(inspect, `"-resources-path", "/components",`, `"-resources-path", "/components", "-resources-path", "/actors",`, 1)
+	inspect = strings.Replace(inspect,
+		`{ "Type": "bind", "Source": "/Users/dev/saga/components", "Destination": "/components" },`,
+		`{ "Type": "bind", "Source": "/Users/dev/saga/components", "Destination": "/components" },
+      { "Type": "bind", "Source": "/Users/dev/saga/actors", "Destination": "/actors" },`, 1)
+	crt.responses["inspect aaa111"] = []byte(inspect)
+	results, err := NewComposeSource(crt).Scanner()()
+	require.NoError(t, err)
+	require.Len(t, results, 1)
+	require.Equal(t, []string{"/Users/dev/saga/components", "/Users/dev/saga/actors"}, results[0].ResourcePaths)
+}
+
+func TestComposeAppAddr(t *testing.T) {
+	ports := `{"3500/tcp": [{"HostPort":"55010"}], "8080/tcp": [{"HostPort":"55012"}]}`
+	// Docs layout, empty channel address: the namespace owner's service.
+	results, err := NewComposeSource(docsLayoutRunner(t, ports, `"-app-port", "8080"`)).Scanner()()
+	require.NoError(t, err)
+	require.Equal(t, "localhost:55012", results[0].AppAddr)
+	// Loopback channel address behaves the same.
+	results, err = NewComposeSource(docsLayoutRunner(t, ports,
+		`"-app-port", "8080", "-app-channel-address", "127.0.0.1"`)).Scanner()()
+	require.NoError(t, err)
+	require.Equal(t, "localhost:55012", results[0].AppAddr)
+	// Explicit service name.
+	results, err = NewComposeSource(docsLayoutRunner(t, ports,
+		`"-app-port", "8080", "-app-channel-address", "app"`)).Scanner()()
+	require.NoError(t, err)
+	require.Equal(t, "localhost:55012", results[0].AppAddr)
+	// Unpublished app port: unknown.
+	results, err = NewComposeSource(docsLayoutRunner(t, `{"3500/tcp": [{"HostPort":"55010"}]}`,
+		`"-app-port", "8080"`)).Scanner()()
+	require.NoError(t, err)
+	require.Empty(t, results[0].AppAddr)
+	require.Contains(t, results[0].AppAddrHint, "port 8080 of app isn't published", "the reason names the port and container")
+	// A published app port leaves no hint.
+	results, err = NewComposeSource(docsLayoutRunner(t, ports, `"-app-port", "8080"`)).Scanner()()
+	require.NoError(t, err)
+	require.Empty(t, results[0].AppAddrHint)
+}
+
+// appJoinsDaprdRunner mimics the layout where the app joins daprd's network
+// namespace (network_mode: container:<daprd>): daprd owns and publishes ports.
+func appJoinsDaprdRunner(t *testing.T) *fakeCRT {
+	t.Helper()
+	inspect := []byte(`[
+  {
+    "Id": "dapr1", "Name": "/shop-daprd-1",
+    "State": { "Status": "running", "StartedAt": "2026-07-09T10:00:00.000000000Z" },
+    "Config": {
+      "Image": "daprio/daprd:1.15.0",
+      "Labels": { "com.docker.compose.project": "shop", "com.docker.compose.service": "daprd" },
+      "Cmd": ["./daprd", "-app-id", "shop", "-app-port", "8080"]
+    },
+    "HostConfig": { "NetworkMode": "shop_default" },
+    "NetworkSettings": { "Ports": {
+      "3500/tcp": [{"HostIp":"0.0.0.0","HostPort":"55010"}],
+      "50001/tcp": [{"HostIp":"0.0.0.0","HostPort":"55011"}],
+      "8080/tcp": [{"HostIp":"0.0.0.0","HostPort":"55012"}]} },
+    "Mounts": []
+  },
+  {
+    "Id": "app1", "Name": "/shop-app-1",
+    "State": { "Status": "running", "StartedAt": "2026-07-09T10:00:00.000000000Z" },
+    "Config": {
+      "Image": "shop-app",
+      "Labels": { "com.docker.compose.project": "shop", "com.docker.compose.service": "app" },
+      "Entrypoint": ["/app/server"]
+    },
+    "HostConfig": { "NetworkMode": "container:dapr1" },
+    "NetworkSettings": { "Ports": {} },
+    "Mounts": []
+  }
+]`)
+	return &fakeCRT{responses: map[string][]byte{
+		"ps -aq":        []byte("dapr1\napp1\n"),
+		"inspect dapr1": inspect,
+	}}
+}
+
+func TestComposeAppJoinsDaprdLayout(t *testing.T) {
+	results, err := NewComposeSource(appJoinsDaprdRunner(t)).Scanner()()
+	require.NoError(t, err)
+	require.Len(t, results, 1)
+	r := results[0]
+	require.Equal(t, 55010, r.HTTPPort)
+	require.Equal(t, 55011, r.GRPCPort)
+	require.True(t, r.SidecarReachable)
+	require.Empty(t, r.SidecarHint)
+	require.Equal(t, "app1", r.AppContainerID, "app paired via its container:<daprd> network mode")
+	require.Equal(t, "localhost:55012", r.AppAddr)
 }

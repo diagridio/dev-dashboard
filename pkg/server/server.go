@@ -43,6 +43,9 @@ type Options struct {
 	// BinaryStore reads binary store files via sidecars; nil disables the
 	// GET /api/apps/{appId}/binarystore/{store}/file route.
 	BinaryStore BinaryFileReader
+	// Actors serves /api/actors (type rows, type and actor detail, invoke,
+	// reminder delete); nil lists no actors and 503s the other routes.
+	Actors ActorsService
 	// TelemetryEnabled controls whether the served SPA loads Datadog RUM.
 	TelemetryEnabled bool
 	// AllowNonLoopback switches the request guard from the loopback
@@ -89,6 +92,12 @@ type Capabilities struct {
 	// whenever the dashboard is served off-host (AllowNonLoopback), because
 	// that posture can be reached through a proxy from another machine.
 	SecretReveal bool `json:"secretReveal"`
+	// HidePromotion hides the promotion banner (--no-promotion). The zero
+	// value keeps the banner shown.
+	HidePromotion bool `json:"hidePromotion"`
+	// ResourcesCollapsed starts the Resources sidebar collapsed
+	// (--resources-collapsed). The zero value keeps it open.
+	ResourcesCollapsed bool `json:"resourcesCollapsed"`
 }
 
 // FullCapabilities is the host-mode default: everything on.
@@ -114,7 +123,7 @@ func NewRouter(opts Options) http.Handler {
 	}
 
 	mount := func(router chi.Router) {
-		router.Mount("/api", apiRouter(opts.Version, opts.Apps, opts.ContainerLogs, opts.Lifecycle, opts.Backend, opts.StateBackend, opts.Stores, opts.Resources, opts.News, opts.ControlPlane, opts.UpdateCheck, opts.BinaryStore, caps))
+		router.Mount("/api", apiRouter(opts.Version, opts.Apps, opts.ContainerLogs, opts.Lifecycle, opts.Backend, opts.StateBackend, opts.Stores, opts.Resources, opts.News, opts.ControlPlane, opts.UpdateCheck, opts.BinaryStore, opts.Actors, caps))
 		router.Handle("/*", SPAHandler(opts.DistFS, opts.BasePath, opts.TelemetryEnabled, opts.Version.Version, caps))
 	}
 

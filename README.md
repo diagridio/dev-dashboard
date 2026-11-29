@@ -131,6 +131,17 @@ startup without one, except in container posture (the `DEVDASHBOARD_APP_*` contr
 under `aspire` or `compose`), which needs no runtime. `--bind` (default `127.0.0.1`, `0.0.0.0`
 in container posture) controls the listen address alongside `--port`.
 
+### Running inside a sandbox (Instruqt, workshops)
+
+Two display settings suit shared sandboxes: `--no-promotion` hides the promotion banner and
+`--resources-collapsed` starts with the Resources sidebar collapsed. Each also reads an env var,
+which turns the setting on only when it equals `true` (case-insensitive); an explicit flag wins.
+
+```sh
+export DEVDASHBOARD_NO_PROMOTION=true DEVDASHBOARD_RESOURCES_COLLAPSED=true
+diagrid-dev-dashboard --port 9090 --bind 0.0.0.0 --no-open
+```
+
 ## Run as a container
 
 The dashboard also ships as a container image that runs inside an orchestrated project: either
@@ -151,6 +162,13 @@ In aspire mode, discovery is restricted to the env contract below (no host proce
 Docker Compose scan), and the following are disabled: app lifecycle controls
 (start/stop/restart), the control-plane page, log tailing, self-update/update-check, and
 automatic browser opening.
+
+When the dashboard runs as a container in aspire mode, a state-store address on `localhost`,
+`127.0.0.1` or `::1` (as a host `daprd` loads it) is dialled at `host.docker.internal` on the same
+port, so the component the sidecars use works unchanged. On Linux, `host.docker.internal` needs
+mapping to the host gateway: the dashboard-aspire integration adds
+`--add-host host.docker.internal:host-gateway` itself; add that flag yourself only when you run
+the container another way (for example with `docker run`).
 
 **Try it:**
 
@@ -177,7 +195,8 @@ docker run --rm -p 8080:8080 \
 | `DEVDASHBOARD_APP_<i>_DAPR_HTTP` | yes | daprd HTTP base URL, reachable **from the dashboard container** (e.g. `http://myapp-dapr:3500`) |
 | `DEVDASHBOARD_APP_<i>_NAMESPACE` | no | per-app Dapr namespace; defaults to `DEVDASHBOARD_NAMESPACE`. Used for **app-scoped** workflow operations — fetching one instance's history, an app-filtered workflow list/stats, and force delete — so those honor the app's own namespace. The store-wide workflow list, stats, and app-id dropdown (all-apps scans) still use the global `DEVDASHBOARD_NAMESPACE` |
 | `DEVDASHBOARD_APP_<i>_LABEL` | no | display name; defaults to the app-id. Shown in the applications list and app detail header whenever it differs from the app-id |
-| `DEVDASHBOARD_APP_<i>_DAPR_GRPC` | no | daprd gRPC endpoint as `host:port`, reachable from the dashboard container. Only used by compose mode, to read workflows from the sidecar (Dapr 1.17+). Defaults to the host of `DAPR_HTTP` on port `50001` (e.g. `http://myapp-dapr:3500` becomes `myapp-dapr:50001`); set it when the sidecar runs with a non-default `-dapr-grpc-port` |
+| `DEVDASHBOARD_APP_<i>_DAPR_GRPC` | no | daprd gRPC endpoint as `host:port`, reachable from the dashboard container. Used to read workflows from the sidecar (compose mode, Dapr 1.17+) and to list actor reminders and timers for contract apps, in compose and aspire mode. Defaults to the host of `DAPR_HTTP` on port `50001` (e.g. `http://myapp-dapr:3500` becomes `myapp-dapr:50001`); set it when the sidecar runs with a non-default `-dapr-grpc-port` |
+| `DEVDASHBOARD_APP_<i>_APP_ADDR` | no | `host:port` where the dashboard reaches the app, for actor idle timeout and reentrancy; set by the dashboard-aspire integration |
 | `DEVDASHBOARD_APP_<i>_DAPR_GRPC_TLS` | no | `true` dials the sidecar's gRPC endpoint with TLS, verified against the system root certificates (for a sidecar behind a TLS proxy). Defaults to `true` when `DAPR_HTTP` is `https`, else `false`; a value that isn't a boolean fails at startup naming the variable |
 
 Validation is fail-fast at startup: a missing or non-numeric `DEVDASHBOARD_APP_COUNT`, any
@@ -203,6 +222,8 @@ development tool — never expose it publicly.
 | `DEVDASHBOARD_NAMESPACE` / `--namespace` | `default` | default Dapr namespace for workflow actor keys |
 | `DEVDASHBOARD_RESOURCES_PATH` | dir of `DEVDASHBOARD_STATESTORE_FILE` | extra resource directories for the Components, Configurations, Resiliency and HTTP Endpoints pages, `os.PathListSeparator`-separated |
 | `DEVDASHBOARD_ALLOWED_HOSTS` | unset (any host) | optional, container posture only; comma-separated hostnames the `Host` header is restricted to (loopback always allowed). Empty means any host. Set it to close the DNS-rebinding hole described above |
+| `DEVDASHBOARD_NO_PROMOTION` / `--no-promotion` | unset (banner shown) | `true` hides the promotion banner |
+| `DEVDASHBOARD_RESOURCES_COLLAPSED` / `--resources-collapsed` | unset (sidebar open) | `true` starts with the Resources sidebar collapsed |
 | `DEVDASHBOARD_MODE` | `aspire` (baked into the image) | see mode switch above |
 | `DEVDASHBOARD_IN_CONTAINER` | `true` (baked into the image) | marks the process as running in a container; compose container posture requires it (or Docker's `/.dockerenv` / Podman's `/run/.containerenv`). Set it yourself only for a runtime that leaves neither marker |
 
@@ -525,11 +546,32 @@ Expand a row to see the full value with its size, version and encoding. **+ New 
 
 ## Actors
 
-The **Actors** page lists the actor types across all apps: the host app, the number of active actors, the idle timeout, reminders and placement status.
+The **Actors** page lists the actor types across all apps: the host app, the number of active actors, the idle timeout, reentrancy, reminders and placement status. The idle timeout and reentrancy come from the app's own actor config. The internal actor types that Dapr Workflow runs on are hidden unless you tick *Show internal*.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/actors-dark.png">
   <img alt="Dev Dashboard - Actors" src="docs/images/actors-light.png">
+</picture>
+
+Select a type to see its actors. Dapr doesn't list active actor IDs, so the list shows the actors that have state or reminders. Type in the search box to filter the IDs. If nothing listed matches, you can still open the ID you typed.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/actor-type-dark.png">
+  <img alt="Dev Dashboard - Actor type" src="docs/images/actor-type-light.png">
+</picture>
+
+The actor page shows its state, its reminders (with **Delete**) and its timers (Dapr 1.19 and later). Click a state key to expand its full value.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/actor-detail-dark.png">
+  <img alt="Dev Dashboard - Actor detail" src="docs/images/actor-detail-light.png">
+</picture>
+
+**Invoke** opens a dialog that calls a method on an actor. Enter the actor ID and method, pick an HTTP verb and optionally set a JSON body. The call goes through the app's sidecar and runs real app code on the actor host, so it can change state. For .NET actors, the body is the method's single parameter.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/invoke-actor-dark.png">
+  <img alt="Dev Dashboard - Invoke an actor" src="docs/images/invoke-actor-light.png">
 </picture>
 
 ## Subscriptions

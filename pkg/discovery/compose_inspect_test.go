@@ -131,3 +131,12 @@ func TestParseInspectContainers_KeepsUnlabeledAndExposesLabels(t *testing.T) {
 	require.Len(t, compose, 1)
 	require.Equal(t, "checkout", compose[0].Project)
 }
+
+func TestParseInspectNetworkModeAndAliases(t *testing.T) {
+	data, err := os.ReadFile("testdata/compose_inspect.json")
+	require.NoError(t, err)
+	got, err := parseInspectContainers(data)
+	require.NoError(t, err)
+	require.Equal(t, "container:bbb222", got[0].NetworkMode)
+	require.ElementsMatch(t, []string{"primes-go-dapr", "aaa111", "saga-primes-go-dapr-1", "dapr-other"}, got[0].Aliases)
+}

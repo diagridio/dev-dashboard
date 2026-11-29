@@ -211,6 +211,25 @@ describe('Applications', () => {
     expect(hint).toBeInTheDocument()
   })
 
+  it("uses the scan's sidecar hint for an unreachable compose app when there is one", async () => {
+    const sidecarHint = `daprd's HTTP port 3500 isn't published to the host; publish port 3500 on the "app" service`
+    mockApps([
+      {
+        ...baseApp,
+        appId: 'primes-go',
+        source: 'compose',
+        composeProject: 'saga',
+        sidecarReachable: false,
+        sidecarHint,
+        health: 'unknown',
+        runTemplate: '',
+      },
+    ])
+    renderAt()
+    expect(await screen.findByTitle(sidecarHint)).toBeInTheDocument()
+    expect(screen.queryByTitle(/e\.g\. 3500:3500/i)).not.toBeInTheDocument()
+  })
+
   it('labels testcontainers apps', async () => {
     mockApps([
       { ...baseApp, appId: 'workflow-patterns-app', source: 'testcontainers', runTemplate: '' },

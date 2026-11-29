@@ -4,6 +4,7 @@ package e2e_test
 
 import (
 	"bufio"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,12 +16,28 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestTestcontainersDiscovery builds the wfapp image, launches the
-// testcontainers fixture session, then boots the dashboard in test-containers
-// mode and asserts it discovers the sidecar, the tar-extracted component, and
-// the workflow instance through the real HTTP API.
+// tcActorSeed is the actor state value the Testcontainers actorapp seeds. It
+// differs from every other actor e2e seed (TestActorAssertDaprRun writes 7 to
+// the dapr init Redis), so state read from the wrong store fails.
+const tcActorSeed = "13"
+
+// TestTestcontainersDiscovery builds the wfapp and actorapp images, launches
+// the testcontainers fixture session, then boots the dashboard in
+// test-containers mode and asserts it discovers the sidecars, the
+// tar-extracted component, the workflow instance and the actor pages through
+// the real HTTP API.
+//
+// The fixture's store is named "statestore", the same name as the component
+// `dapr init` writes (Redis on localhost:6379). The actor state must come
+// from the session's own Redis: the test checks the value actorapp seeded
+// there.
 func TestTestcontainersDiscovery(t *testing.T) {
 	requireDocker(t)
+	if out, _ := exec.Command("docker", "ps", "-q", "--filter", "name=^dapr_redis$").Output(); len(strings.TrimSpace(string(out))) > 0 {
+		t.Log("dapr init Redis (dapr_redis) is running: the same-named statestore clash is in play")
+	} else {
+		t.Log("dapr init Redis (dapr_redis) isn't running: the statestore name clash isn't exercised")
+	}
 
 	// Build the wfapp image the fixture references (context = test/e2e).
 	// GO_SDK_VERSION (set by CI) pairs wfapp's go-sdk with the Dapr runtime.
@@ -34,6 +51,14 @@ func TestTestcontainersDiscovery(t *testing.T) {
 	sdk, err := exec.Command("docker", "run", "--rm", "tcfixture-wfapp", "-sdk-version").Output()
 	require.NoError(t, err, "wfapp -sdk-version")
 	requireWfappSDK(t, string(sdk))
+
+	build = exec.Command("docker", "build",
+		"-t", "tcfixture-actorapp",
+		"-f", "fixtures/compose/Dockerfile.actorapp",
+		"--build-arg", "GO_SDK_VERSION="+os.Getenv("GO_SDK_VERSION"),
+		".")
+	out, err = build.CombinedOutput()
+	require.NoErrorf(t, err, "docker build actorapp: %s", out)
 
 	// Build the fixture into a real binary and run it directly, rather than
 	// via `go run .`: `go run` spawns the compiled binary as a *child*
@@ -60,6 +85,7 @@ func TestTestcontainersDiscovery(t *testing.T) {
 	// gets; the test's own -timeout is the backstop against a hang.
 	fix := exec.Command(fixBin)
 	fix.Dir = "fixtures/testcontainers"
+	fix.Env = append(os.Environ(), "ACTORAPP_SEED_COUNT="+tcActorSeed)
 	fix.Stderr = os.Stderr
 	stdout, err := fix.StdoutPipe()
 	require.NoError(t, err)
@@ -94,10 +120,21 @@ func TestTestcontainersDiscovery(t *testing.T) {
 		return strings.Contains(body, `"source":"testcontainers"`)
 	})
 
-	// Components: statestore tar-extracted from the running container.
+	// Components: statestore tar-extracted from the running container (its
+	// path is "<container>:/components/statestore.yaml"; the dapr init
+	// statestore, listed too, has a host path).
 	waitFor(t, 30*time.Second, func() bool {
 		body, _ := getJSON(t, base, "/api/resources/?kind=component")
-		return strings.Contains(body, "e2etcstatestore")
+		var comps []struct{ Name, Path string }
+		if json.Unmarshal([]byte(body), &comps) != nil {
+			return false
+		}
+		for _, c := range comps {
+			if c.Name == "statestore" && strings.HasSuffix(c.Path, ":/components/statestore.yaml") {
+				return true
+			}
+		}
+		return false
 	})
 
 	// Workflows: instance visible via the daprd sidecar's gRPC
@@ -108,4 +145,11 @@ func TestTestcontainersDiscovery(t *testing.T) {
 		body, status := getJSON(t, base, "/api/workflows/")
 		return status == 200 && strings.Contains(body, "e2e-order-1")
 	})
+
+	// Actors: the store, sidecar and app addresses resolve to the session's
+	// published ports, and the state is the session Redis's seeded value.
+	assertActors(t, base, withTimerCheck(t, base, actorExpect{
+		AppID: "actorapp", Type: "Counter", IDs: []string{"a", "b", "c"},
+		StateValue: tcActorSeed, IdleTimeout: "15m", Reminder: "tick",
+	}))
 }

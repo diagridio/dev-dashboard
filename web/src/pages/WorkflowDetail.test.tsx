@@ -9,19 +9,20 @@ import { QueryProvider, makeQueryClient } from '../lib/query'
 import { RefreshProvider } from '../lib/refresh'
 import { WorkflowDetail, EventRow } from './WorkflowDetail'
 import type { WorkflowHistoryEvent } from '../types/workflow'
-import type { ToastHandle } from '../lib/toast'
+import { ToastProvider, type ToastHandle } from '../lib/toast'
 
-function renderDetail(client?: QueryClient, entry = '/workflows/order/abc') {
+function renderDetail(client?: QueryClient, entry = '/workflows/order/abc', withToastProvider = false) {
   // Always use a fresh client to avoid cross-test cache pollution
   const qc = client ?? makeQueryClient()
   const router = createMemoryRouter(
     [{ path: '/workflows/:appId/:instanceId', element: <WorkflowDetail /> }],
     { initialEntries: [entry], future: { v7_relativeSplatPath: true } },
   )
+  const routerNode = <RouterProvider router={router} future={{ v7_startTransition: true }} />
   return render(
     <QueryProvider client={qc}>
       <RefreshProvider>
-        <RouterProvider router={router} future={{ v7_startTransition: true }} />
+        {withToastProvider ? <ToastProvider>{routerNode}</ToastProvider> : routerNode}
       </RefreshProvider>
     </QueryProvider>,
   )
@@ -344,6 +345,40 @@ describe('WorkflowDetail', () => {
     expect(pres.length).toBeGreaterThan(0)
     const outputPre = pres[0]
     expect(outputPre.querySelector('.k')).not.toBeNull()
+  })
+
+  it('each payload has exactly one copy button', async () => {
+    server.use(
+      http.get('/api/workflows/order/abc', () =>
+        HttpResponse.json({
+          appId: 'order',
+          instanceId: 'abc',
+          name: 'MyWorkflow',
+          status: 'Completed',
+          createdAt: '2026-06-26T10:00:00Z',
+          lastUpdatedAt: '2026-06-26T10:00:10Z',
+          replayCount: 0,
+          input: '{"a":1}',
+          output: '{"b":2}',
+          history: [
+            { sequenceId: 0, timestamp: '2026-06-26T10:00:00Z', type: 'TaskScheduled', name: 'DoWork', input: '{"y":2}' },
+          ],
+        }),
+      ),
+    )
+    renderDetail()
+    await waitFor(() => expect(screen.getByText('COMPLETED')).toBeInTheDocument())
+    const panels = document.querySelectorAll('.io .panel')
+    expect(panels.length).toBe(2)
+    for (const [i, label] of ['Input', 'Output'].entries()) {
+      const copies = within(panels[i] as HTMLElement).getAllByRole('button', { name: /copy/i })
+      expect(copies).toHaveLength(1)
+      expect(copies[0]).toHaveAccessibleName(`Copy ${label}`)
+      expect(panels[i].querySelector('.ph .copybtn')).toBeNull()
+    }
+    const ev = document.querySelector('details.evd .evbody') as HTMLElement
+    expect(within(ev).getAllByRole('button', { name: /^Copy Input$/ })).toHaveLength(1)
+    expect(ev.querySelector('.lblrow .copybtn')).toBeNull()
   })
 
   it('shows pendingout while workflow is running with no output', async () => {
@@ -993,7 +1028,7 @@ describe('EventRow', () => {
     expect(screen.getByText(/at Charge\(\)/)).toBeInTheDocument()
     expect(screen.getByText('Stack trace')).toBeInTheDocument()
     // Stack trace uses the wrapping class so long frames stay inside the box.
-    expect(container.querySelector('pre.stacktrace')).not.toBeNull()
+    expect(container.querySelector('.codeblock > pre.wrap')).not.toBeNull()
   })
 
   it('omits the stack-trace section when a failed event has no stack trace', () => {
@@ -1280,7 +1315,32 @@ describe('WorkflowDetail — failure banner', () => {
     await userEvent.click(screen.getByRole('button', { name: /show stack trace/i }))
     expect(within(banner).getByText(/at Foo\(\)/)).toBeInTheDocument()
     // Stack trace uses the wrapping class so long frames stay inside the banner.
-    expect(banner.querySelector('pre.stacktrace')).not.toBeNull()
+    expect(banner.querySelector('.codeblock > pre.wrap')).not.toBeNull()
+  })
+
+  it('stack-trace copy toast shows in the shared toast, outside the alert', async () => {
+    server.use(
+      http.get('/api/workflows/order/abc', () =>
+        HttpResponse.json({
+          appId: 'order', instanceId: 'abc', name: 'OrderWorkflow', status: 'Failed',
+          createdAt: '2026-06-26T10:00:00Z', lastUpdatedAt: '2026-06-26T10:00:05Z', replayCount: 0,
+          failureDetails: { errorType: 'System.InvalidOperationException', message: 'boom', stackTrace: 'at Foo()' },
+          history: [],
+        }),
+      ),
+    )
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: () => Promise.resolve() },
+      configurable: true,
+    })
+    Object.defineProperty(window, 'isSecureContext', { value: true, configurable: true })
+    renderDetail(undefined, undefined, true)
+    const banner = await screen.findByRole('alert')
+    await userEvent.click(screen.getByRole('button', { name: /show stack trace/i }))
+    await userEvent.click(within(banner).getByRole('button', { name: 'Copy Stack trace' }))
+    const msg = await screen.findByText('Stack trace copied')
+    expect(banner.contains(msg)).toBe(false)
+    expect(document.querySelectorAll('.toast')).toHaveLength(1)
   })
 
   it('shows no failure banner for a completed workflow', async () => {

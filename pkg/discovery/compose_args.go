@@ -10,7 +10,7 @@ import (
 type daprdArgs struct {
 	AppID             string
 	AppChannelAddress string
-	ResourcesPath     string
+	ResourcesPaths    []string // every -resources-path / -components-path, in order
 	ConfigPath        string
 	AppProtocol       string
 	AppPort           int
@@ -32,20 +32,18 @@ func parseDaprdArgs(argv []string) (daprdArgs, bool) {
 	if start == -1 {
 		return daprdArgs{}, false
 	}
-	flags := parseFlags(argv[start+1:])
+	rest := argv[start+1:]
+	flags := parseFlags(rest)
 	atoi := func(s string) int { n, _ := strconv.Atoi(s); return n }
 	d := daprdArgs{
 		AppID:             flags["app-id"],
 		AppChannelAddress: flags["app-channel-address"],
-		ResourcesPath:     flags["resources-path"],
+		ResourcesPaths:    flagValues(rest, "resources-path", "components-path"), // components-path: legacy daprd flag
 		ConfigPath:        flags["config"],
 		AppProtocol:       flags["app-protocol"],
 		AppPort:           atoi(flags["app-port"]),
 		HTTPPort:          atoi(flags["dapr-http-port"]),
 		GRPCPort:          atoi(flags["dapr-grpc-port"]),
-	}
-	if d.ResourcesPath == "" {
-		d.ResourcesPath = flags["components-path"] // legacy daprd flag
 	}
 	if d.HTTPPort == 0 {
 		d.HTTPPort = 3500
@@ -78,4 +76,42 @@ func parseFlags(args []string) map[string]string {
 		}
 	}
 	return flags
+}
+
+// flagValues collects every value of the named flags, in argv order and
+// without duplicates, using the same forms parseFlags accepts. daprd takes
+// -resources-path more than once.
+func flagValues(args []string, names ...string) []string {
+	want := map[string]bool{}
+	for _, n := range names {
+		want[n] = true
+	}
+	var out []string
+	seen := map[string]bool{}
+	add := func(v string) {
+		if v != "" && !seen[v] {
+			seen[v] = true
+			out = append(out, v)
+		}
+	}
+	for i := 0; i < len(args); i++ {
+		tok := args[i]
+		if !strings.HasPrefix(tok, "-") {
+			continue
+		}
+		name := strings.TrimLeft(tok, "-")
+		if eq := strings.IndexByte(name, '='); eq >= 0 {
+			if want[name[:eq]] {
+				add(name[eq+1:])
+			}
+			continue
+		}
+		if i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
+			if want[name] {
+				add(args[i+1])
+			}
+			i++
+		}
+	}
+	return out
 }

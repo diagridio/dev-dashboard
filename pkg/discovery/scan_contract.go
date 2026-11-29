@@ -76,8 +76,10 @@ func NewContractScanner(getenv func(string) string, source string) (Scanner, err
 		}
 		grpcKey := fmt.Sprintf("DEVDASHBOARD_APP_%d_DAPR_GRPC", i)
 		grpcAddr := strings.TrimSpace(getenv(grpcKey))
+		grpcDerived := false
 		if grpcAddr == "" {
 			grpcAddr = deriveGRPCAddr(u)
+			grpcDerived = true
 		} else if err := validateHostPort(grpcAddr); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", grpcKey, err))
 			continue
@@ -94,6 +96,15 @@ func NewContractScanner(getenv func(string) string, source string) (Scanner, err
 			}
 			grpcTLS = b
 		}
+		// Optional: where the dashboard reaches the app's port (for /dapr/config).
+		appAddrKey := fmt.Sprintf("DEVDASHBOARD_APP_%d_APP_ADDR", i)
+		appAddr := strings.TrimSpace(getenv(appAddrKey))
+		if appAddr != "" {
+			if err := validateHostPort(appAddr); err != nil {
+				errs = append(errs, fmt.Errorf("%s: %w", appAddrKey, err))
+				continue
+			}
+		}
 		seenID[id] = idKey
 		results = append(results, ScanResult{
 			AppID:            id,
@@ -104,6 +115,9 @@ func NewContractScanner(getenv func(string) string, source string) (Scanner, err
 			Label:            label,
 			Source:           source,
 			SidecarReachable: true,
+			AppAddr:          appAddr,
+			ContractPrefix:   fmt.Sprintf("DEVDASHBOARD_APP_%d", i),
+			DaprGRPCDerived:  grpcDerived,
 		})
 	}
 	if len(errs) > 0 {

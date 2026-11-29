@@ -117,6 +117,28 @@ func TestTestcontainersScanner_ExtractsResourceFiles(t *testing.T) {
 	require.Contains(t, string(files[0].Content), "state.in-memory")
 }
 
+func TestTestcontainersScanner_RepeatedResourcesPath(t *testing.T) {
+	crt := fakeTestcontainersRunner(t)
+	crt.responses["inspect 28af628017d1"] = []byte(strings.Replace(testcontainersInspectJSON,
+		`"--resources-path", "/dapr-resources"]`, `"--resources-path", "/dapr-resources", "--resources-path", "/actor-resources"]`, 1))
+	crt.responses["cp 28af628017d1:/dapr-resources"] = resourcesTar(t)
+	crt.responses["cp 28af628017d1:/actor-resources"] = buildTar(t, map[string]string{
+		"actor-resources/actorstore.yaml": "apiVersion: dapr.io/v1alpha1\nkind: Component\nmetadata:\n  name: actorstore\nspec:\n  type: state.redis\n  version: v1\n",
+	})
+	src := NewTestcontainersSource(crt)
+
+	results, err := src.Scanner()()
+	require.NoError(t, err)
+	require.Len(t, results, 1)
+	require.Equal(t, []string{"crazy_lamport:/dapr-resources", "crazy_lamport:/actor-resources"}, results[0].ResourcePaths)
+
+	var paths []string
+	for _, f := range src.Files() {
+		paths = append(paths, f.Path)
+	}
+	require.ElementsMatch(t, []string{"/dapr-resources/kvstore.yaml", "/actor-resources/actorstore.yaml"}, paths)
+}
+
 func TestTestcontainersScanner_ExtractionCachedAndEvicted(t *testing.T) {
 	crt := fakeTestcontainersRunner(t)
 	crt.responses["cp 28af628017d1:/dapr-resources"] = resourcesTar(t)
@@ -248,4 +270,101 @@ func TestExtractionRetryable(t *testing.T) {
 	t.Run("live context, error wraps Canceled -> retryable", func(t *testing.T) {
 		require.True(t, extractionRetryable(context.Background(), fmt.Errorf("wrap: %w", context.Canceled)))
 	})
+}
+
+// tcEnvInspectJSON: one session with daprd, a redis container aliased "redis"
+// publishing 6379 -> 55020, and an app container "myapp" publishing 8080 -> 55021.
+func tcEnvInspectJSON(channelArgs string) string {
+	return `[
+  {
+    "Id": "d1", "Name": "/daprd_c",
+    "State": { "Status": "running", "StartedAt": "2026-07-12T14:28:40.000000000Z" },
+    "Config": {
+      "Image": "daprio/daprd:1.18.0",
+      "Labels": { "org.testcontainers": "true", "org.testcontainers.sessionId": "sess-1" },
+      "Cmd": ["./daprd", "--app-id", "a1", ` + channelArgs + `"--app-port", "8080"]
+    },
+    "NetworkSettings": { "Ports": { "3500/tcp": [ { "HostPort": "58444" } ] } },
+    "Mounts": []
+  },
+  {
+    "Id": "r1", "Name": "/redis_c",
+    "State": { "Status": "running", "StartedAt": "2026-07-12T14:28:35.000000000Z" },
+    "Config": {
+      "Image": "redis:7",
+      "Labels": { "org.testcontainers": "true", "org.testcontainers.sessionId": "sess-1" },
+      "Cmd": ["redis-server"]
+    },
+    "NetworkSettings": {
+      "Ports": { "6379/tcp": [ { "HostPort": "55020" } ] },
+      "Networks": { "tcnet": { "Aliases": ["redis"] } }
+    },
+    "Mounts": []
+  },
+  {
+    "Id": "m1", "Name": "/myapp_c",
+    "State": { "Status": "running", "StartedAt": "2026-07-12T14:28:36.000000000Z" },
+    "Config": {
+      "Image": "myapp:1",
+      "Labels": { "org.testcontainers": "true", "org.testcontainers.sessionId": "sess-1" },
+      "Cmd": ["serve"]
+    },
+    "NetworkSettings": {
+      "Ports": { "8080/tcp": [ { "HostPort": "55021" } ] },
+      "Networks": { "tcnet": { "Aliases": ["myapp"] } }
+    },
+    "Mounts": []
+  }
+]`
+}
+
+func tcEnvRunner(channelArgs string) *fakeCRT {
+	return &fakeCRT{responses: map[string][]byte{
+		"ps -aq":     []byte("d1\nr1\nm1\n"),
+		"inspect d1": []byte(tcEnvInspectJSON(channelArgs)),
+	}}
+}
+
+func TestTestcontainersEnvAliases(t *testing.T) {
+	src := NewTestcontainersSource(tcEnvRunner(""))
+	_, err := src.Scanner()()
+	require.NoError(t, err)
+	env := src.Env()
+	got, err := env.Addrs.Resolve("sess-1", "redis:6379")
+	require.NoError(t, err)
+	require.Equal(t, "localhost:55020", got)
+	require.Equal(t, "sess-1", env.ContainerSession["daprd_c"])
+}
+
+func TestTestcontainersAppAddrContainerApp(t *testing.T) {
+	src := NewTestcontainersSource(tcEnvRunner(`"--app-channel-address", "myapp", `))
+	results, err := src.Scanner()()
+	require.NoError(t, err)
+	require.Len(t, results, 1)
+	require.Equal(t, "localhost:55021", results[0].AppAddr)
+}
+
+func TestTestcontainersAppAddrUnpublished(t *testing.T) {
+	// The app container publishes another port, not the app port 8080.
+	inspect := strings.Replace(tcEnvInspectJSON(`"--app-channel-address", "myapp", `),
+		`"8080/tcp": [ { "HostPort": "55021" } ]`, `"9999/tcp": [ { "HostPort": "55021" } ]`, 1)
+	src := NewTestcontainersSource(&fakeCRT{responses: map[string][]byte{
+		"ps -aq":     []byte("d1\nr1\nm1\n"),
+		"inspect d1": []byte(inspect),
+	}})
+	results, err := src.Scanner()()
+	require.NoError(t, err)
+	require.Len(t, results, 1)
+	require.Empty(t, results[0].AppAddr)
+	require.Contains(t, results[0].AppAddrHint, "port 8080 of myapp_c isn't published")
+}
+
+func TestTestcontainersAppAddrHostApp(t *testing.T) {
+	for _, args := range []string{`"--app-channel-address", "host.testcontainers.internal", `, ""} {
+		src := NewTestcontainersSource(tcEnvRunner(args))
+		results, err := src.Scanner()()
+		require.NoError(t, err)
+		require.Len(t, results, 1)
+		require.Equal(t, "127.0.0.1:8080", results[0].AppAddr, args)
+	}
 }

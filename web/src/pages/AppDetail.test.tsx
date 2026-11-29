@@ -252,6 +252,27 @@ describe('AppDetail', () => {
     expect(await screen.findByText(/publish the daprd HTTP port/i)).toBeInTheDocument()
   })
 
+  it("shows the scan's sidecar hint in place of the generic publish-port text", async () => {
+    const sidecarHint = `daprd's HTTP port 3500 isn't published to the host; publish port 3500 on the "app" service`
+    server.use(
+      http.get('/api/apps/order', () =>
+        HttpResponse.json({
+          appId: 'x',
+          health: 'unhealthy',
+          runtime: 'go',
+          httpPort: 0,
+          metadataOk: false,
+          source: 'compose',
+          sidecarReachable: false,
+          sidecarHint,
+        }),
+      ),
+    )
+    renderDetail()
+    expect(await screen.findByText(sidecarHint, { exact: false })).toBeInTheDocument()
+    expect(screen.queryByText(/e\.g\. 3500:3500/i)).not.toBeInTheDocument()
+  })
+
   it('shows the shared-network hint, not the publish-port hint, in container posture', async () => {
     window.__DASH_CAPABILITIES__ = {
       lifecycle: false,
