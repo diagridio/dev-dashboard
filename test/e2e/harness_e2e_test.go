@@ -3,14 +3,16 @@
 package e2e_test
 
 import (
-	"bufio"
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -61,73 +63,135 @@ func requireDaprInit(t *testing.T) {
 	}
 }
 
-// TestActorAssertDaprRun runs actorapp under `dapr run` against the
-// `dapr init` redis/placement/scheduler, boots the dashboard in dapr-run mode
-// and checks the actor pages' API end to end.
+// TestActorAssertDaprRun runs actorapp under a plain `dapr run` (no
+// --resources-path, so daprd loads the `dapr init` defaults from
+// ~/.dapr/components) against the `dapr init` redis/placement/scheduler, boots
+// the dashboard in dapr-run mode and checks the actor pages' API end to end.
+// It pins that a plain `dapr run` app's actor state is read from its own
+// ~/.dapr/components statestore.
 func TestActorAssertDaprRun(t *testing.T) {
 	requireDaprInit(t)
 
+	const seedCount = "7"
 	appPort := freePort(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
 	defer cancel()
 
-	// The app's own actor state store: the redis from `dapr init`, flagged
-	// actorStateStore, so the dashboard finds it under the app's resources.
-	resDir := t.TempDir()
-	comp := "apiVersion: dapr.io/v1alpha1\n" +
-		"kind: Component\n" +
-		"metadata:\n  name: statestore\n" +
-		"spec:\n  type: state.redis\n  version: v1\n  metadata:\n" +
-		"  - name: redisHost\n    value: localhost:6379\n" +
-		"  - name: redisPassword\n    value: \"\"\n" +
-		"  - name: actorStateStore\n    value: \"true\"\n"
-	require.NoError(t, os.WriteFile(filepath.Join(resDir, "statestore.yaml"), []byte(comp), 0o644))
-
 	cmd := exec.CommandContext(ctx, "dapr", "run",
 		"--app-id", "actorapp",
-		"--resources-path", resDir,
 		"--app-port", fmt.Sprint(appPort),
 		"--dapr-http-port", fmt.Sprint(freePort(t)),
 		"--dapr-grpc-port", fmt.Sprint(freePort(t)),
 		"--metrics-port", fmt.Sprint(freePort(t)),
 		"--", "go", "run", ".")
 	cmd.Dir = "actorapp" // relative to this test package (test/e2e)
-	timer := daprRuntimeAtLeast(t, 1, 19)
-	if timer {
-		cmd.Env = append(os.Environ(), "ACTORAPP_TIMER=1")
-	}
+	cmd.Env = append(os.Environ(), "SEED_COUNT="+seedCount)
 	cmd.Stderr = os.Stderr
-	stdout, err := cmd.StdoutPipe()
-	require.NoError(t, err)
-	// SIGINT makes `dapr run` stop daprd and the app too.
+	out := &lineLogger{t: t, mark: "ACTORS_SEEDED", seen: make(chan struct{})}
+	cmd.Stdout = out
+	// SIGINT makes `dapr run` stop daprd and the app too. WaitDelay bounds
+	// Wait if a child keeps stdout open after that.
 	cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
+	cmd.WaitDelay = 10 * time.Second
 	require.NoError(t, cmd.Start())
+	exited := make(chan struct{})
+	var waitErr error
+	go func() {
+		waitErr = cmd.Wait()
+		close(exited)
+	}()
+	// Wait returns only after the last stdout write, so nothing logs after
+	// the test ends.
 	t.Cleanup(func() {
 		cancel()
-		_ = cmd.Wait()
+		<-exited
 	})
 
-	seeded := make(chan struct{})
-	go func() {
-		sc := bufio.NewScanner(stdout)
-		for sc.Scan() {
-			line := sc.Text()
-			t.Log(line)
-			if strings.Contains(line, "ACTORS_SEEDED") {
-				close(seeded)
-			}
-		}
-	}()
 	select {
-	case <-seeded:
+	case <-out.seen:
+	case <-exited:
+		t.Fatalf("dapr run exited before actorapp seeded: %v", waitErr)
 	case <-ctx.Done():
 		t.Fatal("actorapp did not seed within timeout")
 	}
 
 	base := bootDashboard(t, "dapr-run", nil)
-	want := actorExpect{AppID: "actorapp", Type: "Counter", IDs: []string{"a", "b", "c"}, Reminder: "tick"}
-	if timer {
+	want := actorExpect{
+		AppID: "actorapp", Type: "Counter", IDs: []string{"a", "b", "c"},
+		StateValue: seedCount, IdleTimeout: "15m", Reminder: "tick",
+	}
+	// actorapp always registers the timer; the dashboard reads timers on
+	// Dapr 1.19+ only, so check it only when the running daprd is 1.19+.
+	if v := appRuntimeVersion(t, base, "actorapp"); runtimeAtLeast(v, 1, 19) {
 		want.Timer = "beat"
+		t.Logf("daprd %s: timer check on", v)
+	} else {
+		t.Logf("daprd %s: timer check skipped (needs 1.19+)", v)
 	}
 	assertActors(t, base, want)
+}
+
+// appRuntimeVersion waits for the dashboard to list appID with the runtime
+// version its sidecar reports, and returns it.
+func appRuntimeVersion(t *testing.T, base, appID string) string {
+	t.Helper()
+	var v string
+	waitFor(t, 60*time.Second, func() bool {
+		body, status := getJSON(t, base, "/api/apps/")
+		if status != http.StatusOK {
+			return false
+		}
+		var apps []struct {
+			AppID          string `json:"appId"`
+			RuntimeVersion string `json:"runtimeVersion"`
+		}
+		if json.Unmarshal([]byte(body), &apps) != nil {
+			return false
+		}
+		for _, a := range apps {
+			if a.AppID == appID && a.RuntimeVersion != "" {
+				v = a.RuntimeVersion
+				return true
+			}
+		}
+		return false
+	})
+	return v
+}
+
+// runtimeAtLeast reports whether a "major.minor[.patch]" version is at least
+// major.minor. An unparsable version reports false.
+func runtimeAtLeast(v string, major, minor int) bool {
+	var maj, min int
+	if _, err := fmt.Sscanf(v, "%d.%d", &maj, &min); err != nil {
+		return false
+	}
+	return maj > major || (maj == major && min >= minor)
+}
+
+// lineLogger is a cmd.Stdout that logs each line to the test and closes seen
+// once, on the first line containing mark. exec's copy goroutine is its only
+// writer.
+type lineLogger struct {
+	t    *testing.T
+	mark string
+	seen chan struct{}
+	once sync.Once
+	buf  []byte
+}
+
+func (l *lineLogger) Write(p []byte) (int, error) {
+	l.buf = append(l.buf, p...)
+	for {
+		i := bytes.IndexByte(l.buf, '\n')
+		if i < 0 {
+			return len(p), nil
+		}
+		line := string(l.buf[:i])
+		l.buf = l.buf[i+1:]
+		l.t.Log(line)
+		if strings.Contains(line, l.mark) {
+			l.once.Do(func() { close(l.seen) })
+		}
+	}
 }

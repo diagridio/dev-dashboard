@@ -19,14 +19,20 @@ import (
 type actorExpect struct {
 	AppID, Type string
 	IDs         []string
+	// StateValue is the JSON value every ID's "count" state must hold (the
+	// actorapp's SEED_COUNT), so state read from the wrong store fails.
+	StateValue string
+	// IdleTimeout is the actorIdleTimeout the app reports in /dapr/config.
+	IdleTimeout string
 	Reminder    string
 	Timer       string
 }
 
 // assertActors checks the Actors API against a seeded actorapp: the type
-// row (with at least len(IDs) actors and the app's 15m idle timeout), the
-// actor IDs, one actor's state, reminder and timer, a live invoke, and that no
-// section reports itself unavailable.
+// row (with at least len(IDs) actors and the app's idle timeout), the actor
+// IDs, every ID's "count" state value, the first ID's reminder and timer, a
+// live invoke of Get that returns the same value, and that no section reports
+// itself unavailable.
 func assertActors(t *testing.T, baseURL string, want actorExpect) {
 	t.Helper()
 
@@ -50,7 +56,7 @@ func assertActors(t *testing.T, baseURL string, want actorExpect) {
 	})
 	require.GreaterOrEqual(t, row.Count, len(want.IDs))
 	require.NotNil(t, row.Config, "type row has no config (configUnavailable: %v)", row.ConfigUnavailable)
-	require.Equal(t, "15m", row.Config.IdleTimeout)
+	require.Equal(t, want.IdleTimeout, row.Config.IdleTimeout)
 	require.False(t, row.Config.IdleTimeoutDefault)
 	require.Nil(t, row.ConfigUnavailable)
 	require.Nil(t, row.RemindersUnavailable)
@@ -70,47 +76,56 @@ func assertActors(t *testing.T, baseURL string, want actorExpect) {
 	}
 	require.Subset(t, ids, want.IDs)
 
-	// The first expected ID carries the reminder and timer.
-	first := want.IDs[0]
-	var actor actors.ActorDetail
-	body, status = getJSON(t, baseURL, typePath+"/"+url.PathEscape(first))
-	require.Equal(t, http.StatusOK, status, body)
-	require.NoError(t, json.Unmarshal([]byte(body), &actor))
-	require.Nil(t, actor.StateUnavailable, "state unavailable: %v", actor.StateUnavailable)
-	require.Nil(t, actor.RemindersUnavailable, "reminders unavailable: %v", actor.RemindersUnavailable)
-	require.Nil(t, actor.TimersUnavailable, "timers unavailable: %v", actor.TimersUnavailable)
-
-	hasCount := false
-	for _, it := range actor.State {
-		if strings.HasSuffix(it.Key, "||"+first+"||count") || it.LogicalKey == "count" {
-			hasCount = true
+	// Every expected ID holds exactly one "count" key (logical key
+	// "<type>||<id>||count") with the seeded value.
+	var first actors.ActorDetail
+	for i, id := range want.IDs {
+		var actor actors.ActorDetail
+		body, status = getJSON(t, baseURL, typePath+"/"+url.PathEscape(id))
+		require.Equal(t, http.StatusOK, status, body)
+		require.NoError(t, json.Unmarshal([]byte(body), &actor))
+		require.Nil(t, actor.StateUnavailable, "actor %s state unavailable: %v", id, actor.StateUnavailable)
+		var count []string
+		for _, it := range actor.State {
+			if it.LogicalKey == want.Type+"||"+id+"||count" {
+				count = append(count, it.Preview)
+			}
+		}
+		require.Equal(t, []string{want.StateValue}, count, "actor %s count state: %+v", id, actor.State)
+		if i == 0 {
+			first = actor
 		}
 	}
-	require.True(t, hasCount, "state has no count key: %+v", actor.State)
+
+	// The first expected ID carries the reminder and timer.
+	require.Nil(t, first.RemindersUnavailable, "reminders unavailable: %v", first.RemindersUnavailable)
+	require.Nil(t, first.TimersUnavailable, "timers unavailable: %v", first.TimersUnavailable)
 
 	if want.Reminder != "" {
 		var names []string
-		for _, r := range actor.Reminders {
+		for _, r := range first.Reminders {
 			names = append(names, r.Name)
 		}
 		require.Contains(t, names, want.Reminder)
 	}
 	if want.Timer != "" {
 		var names []string
-		for _, r := range actor.Timers {
+		for _, r := range first.Timers {
 			names = append(names, r.Name)
 		}
 		require.Contains(t, names, want.Timer)
 	}
 
-	// Invoke Get on the first actor through the dashboard.
+	// Invoke Get on the first actor through the dashboard: it returns the
+	// seeded count.
 	payload, err := json.Marshal(actors.InvokeRequest{Method: "Get", Verb: "POST"})
 	require.NoError(t, err)
-	res, err := http.Post(baseURL+typePath+"/"+url.PathEscape(first)+"/invoke", "application/json", strings.NewReader(string(payload)))
+	res, err := http.Post(baseURL+typePath+"/"+url.PathEscape(want.IDs[0])+"/invoke", "application/json", strings.NewReader(string(payload)))
 	require.NoError(t, err)
 	defer func() { _ = res.Body.Close() }()
 	require.Equal(t, http.StatusOK, res.StatusCode)
 	var inv actors.InvokeResult
 	require.NoError(t, json.NewDecoder(res.Body).Decode(&inv))
 	require.Equal(t, http.StatusOK, inv.Status, "invoke Get: %+v", inv)
+	require.Equal(t, want.StateValue, strings.TrimSpace(inv.Body), "invoke Get body: %+v", inv)
 }
