@@ -14,6 +14,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// timersNeed119 is the reason the dashboard gives for timers on a sidecar
+// older than Dapr 1.19.
+const timersNeed119 = "requires Dapr 1.19+"
+
 // actorExpect is what the actor pages must show for a seeded app. Timer ""
 // skips the timer check (timers are read on Dapr 1.19 only).
 type actorExpect struct {
@@ -29,10 +33,10 @@ type actorExpect struct {
 }
 
 // assertActors checks the Actors API against a seeded actorapp: the type
-// row (with at least len(IDs) actors and the app's idle timeout), the actor
-// IDs, every ID's "count" state value, the first ID's reminder and timer, a
-// live invoke of Get that returns the same value, and that no section reports
-// itself unavailable.
+// row and the type detail (with at least len(IDs) actors and the app's idle
+// timeout), the actor IDs, every ID's "count" state value, the first ID's
+// reminder and timer, a live invoke of Get that returns the same value, and
+// that no section reports itself unavailable.
 func assertActors(t *testing.T, baseURL string, want actorExpect) {
 	t.Helper()
 
@@ -69,6 +73,8 @@ func assertActors(t *testing.T, baseURL string, want actorExpect) {
 	require.NoError(t, json.Unmarshal([]byte(body), &detail))
 	require.Nil(t, detail.StateUnavailable, "type state unavailable: %v", detail.StateUnavailable)
 	require.Nil(t, detail.ConfigUnavailable)
+	require.NotNil(t, detail.Config, "type detail has no config")
+	require.Equal(t, want.IdleTimeout, detail.Config.IdleTimeout, "type detail idle timeout")
 	require.Nil(t, detail.RemindersUnavailable)
 	var ids []string
 	for _, id := range detail.IDs {
@@ -99,7 +105,13 @@ func assertActors(t *testing.T, baseURL string, want actorExpect) {
 
 	// The first expected ID carries the reminder and timer.
 	require.Nil(t, first.RemindersUnavailable, "reminders unavailable: %v", first.RemindersUnavailable)
-	require.Nil(t, first.TimersUnavailable, "timers unavailable: %v", first.TimersUnavailable)
+	// Timers are listed on Dapr 1.19+ only; when the timer check is off,
+	// the panel may say exactly that and nothing else.
+	if want.Timer != "" {
+		require.Nil(t, first.TimersUnavailable, "timers unavailable: %v", first.TimersUnavailable)
+	} else if first.TimersUnavailable != nil {
+		require.Equal(t, timersNeed119, first.TimersUnavailable.Reason)
+	}
 
 	if want.Reminder != "" {
 		var names []string
@@ -128,4 +140,18 @@ func assertActors(t *testing.T, baseURL string, want actorExpect) {
 	require.NoError(t, json.NewDecoder(res.Body).Decode(&inv))
 	require.Equal(t, http.StatusOK, inv.Status, "invoke Get: %+v", inv)
 	require.Equal(t, want.StateValue, strings.TrimSpace(inv.Body), "invoke Get body: %+v", inv)
+}
+
+// withTimerCheck turns the timer check on (timer "beat", which actorapp
+// always registers) when appID's sidecar reports Dapr 1.19+; the dashboard
+// reads timers on 1.19+ only.
+func withTimerCheck(t *testing.T, base string, want actorExpect) actorExpect {
+	t.Helper()
+	if v := appRuntimeVersion(t, base, want.AppID); runtimeAtLeast(v, 1, 19) {
+		want.Timer = "beat"
+		t.Logf("%s on daprd %s: timer check on", want.AppID, v)
+	} else {
+		t.Logf("%s on daprd %s: timer check skipped (needs 1.19+)", want.AppID, v)
+	}
+	return want
 }

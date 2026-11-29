@@ -120,15 +120,7 @@ func TestActorAssertDaprRun(t *testing.T) {
 		AppID: "actorapp", Type: "Counter", IDs: []string{"a", "b", "c"},
 		StateValue: seedCount, IdleTimeout: "15m", Reminder: "tick",
 	}
-	// actorapp always registers the timer; the dashboard reads timers on
-	// Dapr 1.19+ only, so check it only when the running daprd is 1.19+.
-	if v := appRuntimeVersion(t, base, "actorapp"); runtimeAtLeast(v, 1, 19) {
-		want.Timer = "beat"
-		t.Logf("daprd %s: timer check on", v)
-	} else {
-		t.Logf("daprd %s: timer check skipped (needs 1.19+)", v)
-	}
-	assertActors(t, base, want)
+	assertActors(t, base, withTimerCheck(t, base, want))
 }
 
 // appRuntimeVersion waits for the dashboard to list appID with the runtime
