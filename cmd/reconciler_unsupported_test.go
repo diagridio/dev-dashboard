@@ -41,7 +41,7 @@ func TestReconciler_UnopenableActiveStoreByIDFallsBackToSidecar(t *testing.T) {
 	}
 	pool := newConnPool("default", &http.Client{}, nil, unsupported, nil)
 	apps := staticApps{instances: []discovery.Instance{{AppID: "mortgage-agent", GRPCPort: closedPort(t), SidecarReachable: true}}}
-	rc := newReconciler(context.Background(), apps, "default", "", "", &http.Client{}, nil, pool, nil, nil)
+	rc := newReconciler(context.Background(), apps, "default", "", "", &http.Client{}, nil, pool, nil, nil, nil, nil)
 	t.Cleanup(func() { _ = rc.Close() })
 
 	active := statestore.Component{
@@ -84,7 +84,7 @@ func TestReconciler_UnopenableOtherStoreKeepsError(t *testing.T) {
 	require.NoError(t, reg.Add(ConnEntry{Name: "other", Type: "state.redis", Source: SourceManual,
 		Metadata: map[string]string{"redisHost": "localhost:1"}}))
 	apps := staticApps{instances: []discovery.Instance{{AppID: "app", GRPCPort: closedPort(t), SidecarReachable: true}}}
-	rc := newReconciler(context.Background(), apps, "default", home, "", &http.Client{}, reg, pool, nil, nil)
+	rc := newReconciler(context.Background(), apps, "default", home, "", &http.Client{}, reg, pool, nil, nil, nil, nil)
 	t.Cleanup(func() { _ = rc.Close() })
 	rc.mu.Lock()
 	rc.electedReg = newStoreRegistry([]statestore.Component{{
@@ -109,7 +109,7 @@ func TestReconciler_SidecarStoreID(t *testing.T) {
 	o := &fakeOpener{}
 	pool := newConnPool("default", &http.Client{}, nil, o.open, nil)
 	apps := staticApps{instances: []discovery.Instance{{AppID: "app", GRPCPort: closedPort(t), SidecarReachable: true}}}
-	rc := newReconciler(context.Background(), apps, "default", "", "", &http.Client{}, nil, pool, nil, nil)
+	rc := newReconciler(context.Background(), apps, "default", "", "", &http.Client{}, nil, pool, nil, nil, nil, nil)
 	t.Cleanup(func() { _ = rc.Close() })
 
 	svc, _, _, ok := rc.ServiceFor(server.SidecarStoreID)
@@ -120,7 +120,7 @@ func TestReconciler_SidecarStoreID(t *testing.T) {
 	require.Zero(t, o.opens, "the sidecar choice never opens a store")
 
 	// With no sidecar at all, it reports the no-store condition.
-	rc2 := newReconciler(context.Background(), staticApps{}, "default", "", "", &http.Client{}, nil, pool, nil, nil)
+	rc2 := newReconciler(context.Background(), staticApps{}, "default", "", "", &http.Client{}, nil, pool, nil, nil, nil, nil)
 	t.Cleanup(func() { _ = rc2.Close() })
 	svc, _, _, ok = rc2.ServiceFor(server.SidecarStoreID)
 	require.True(t, ok)
@@ -161,7 +161,7 @@ spec:
 	require.NoError(t, reg.UpsertAuto(ConnEntry{Name: "statestore", Type: "state.sqlserver", Source: SourceAuto, Path: activePath}))
 	require.NoError(t, reg.UpsertAuto(ConnEntry{Name: "statestore", Type: "state.sqlserver", Source: SourceAuto, Path: otherPath}))
 	apps := staticApps{instances: []discovery.Instance{{AppID: "app", GRPCPort: closedPort(t), SidecarReachable: true}}}
-	rc := newReconciler(context.Background(), apps, "default", home, "", &http.Client{}, reg, pool, nil, nil)
+	rc := newReconciler(context.Background(), apps, "default", home, "", &http.Client{}, reg, pool, nil, nil, nil, nil)
 	t.Cleanup(func() { _ = rc.Close() })
 	rc.mu.Lock()
 	rc.electedReg = newStoreRegistry([]statestore.Component{{
