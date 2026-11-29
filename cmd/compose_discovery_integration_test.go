@@ -130,7 +130,7 @@ spec:
 
 	pool := newConnPool("default", nil, apps, nil, nil)
 	registry := LoadRegistry(t.TempDir())
-	rc := newReconciler(context.Background(), apps, "default", "", "", nil, registry, pool, src.Env, nil)
+	rc := newReconciler(context.Background(), apps, "default", "", "", nil, registry, pool, src.Env, nil, nil, nil)
 	defer rc.Close()
 
 	got, err := apps.List(context.Background())

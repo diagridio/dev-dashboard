@@ -74,6 +74,14 @@ type ActorDetail struct {
 	StoreID              string       `json:"storeId,omitempty"`
 }
 
+// StoreRef says which store holds an app's actor state.
+type StoreRef struct {
+	ID   string // id StateFor accepts; "" when not usable
+	Name string // component name the sidecar loaded ("" if none)
+	OK   bool
+	Hint string // shown when !OK: which component, where the dashboard looked, the setting to use
+}
+
 // Service composes discovery, app config, sidecar gRPC/HTTP and state reads
 // into the Actors API.
 type Service struct {
@@ -81,14 +89,14 @@ type Service struct {
 	conns    ConnProvider
 	cfg      *ConfigReader
 	stateFor func(storeID string) (state.Service, bool)
-	resolve  func(discovery.Instance) (storeID, componentName string, ok bool)
+	resolve  func(discovery.Instance) StoreRef
 	client   *http.Client
 }
 
 // NewService returns an actors service. stateFor opens a store by registry
 // ID; resolve answers which store holds an app's actor state; client carries
 // invoke and reminder-delete calls (the caller owns its timeout).
-func NewService(apps discovery.Service, conns ConnProvider, cfg *ConfigReader, stateFor func(storeID string) (state.Service, bool), resolve func(discovery.Instance) (string, string, bool), client *http.Client) *Service {
+func NewService(apps discovery.Service, conns ConnProvider, cfg *ConfigReader, stateFor func(storeID string) (state.Service, bool), resolve func(discovery.Instance) StoreRef, client *http.Client) *Service {
 	return &Service{apps: apps, conns: conns, cfg: cfg, stateFor: stateFor, resolve: resolve, client: client}
 }
 
@@ -207,25 +215,27 @@ func (s *Service) List(ctx context.Context, appID string) ([]TypeRow, error) {
 
 // openStore resolves and opens the instance's actor state store.
 func (s *Service) openStore(in discovery.Instance) (state.Service, string, *Unavailable) {
-	var id, name string
-	var ok bool
+	var ref StoreRef
 	if s.resolve != nil {
-		id, name, ok = s.resolve(in)
+		ref = s.resolve(in)
 	}
 	notConnected := func() *Unavailable {
-		if name != "" {
-			return &Unavailable{Reason: fmt.Sprintf("This app's actor state store (%s) isn't connected", name)}
+		if ref.Hint != "" {
+			return &Unavailable{Reason: ref.Hint}
+		}
+		if ref.Name != "" {
+			return &Unavailable{Reason: fmt.Sprintf("This app's actor state store (%s) isn't connected", ref.Name)}
 		}
 		return &Unavailable{Reason: "No state store found for this app"}
 	}
-	if !ok || s.stateFor == nil {
+	if !ref.OK || s.stateFor == nil {
 		return nil, "", notConnected()
 	}
-	svc, ok := s.stateFor(id)
+	svc, ok := s.stateFor(ref.ID)
 	if !ok {
 		return nil, "", notConnected()
 	}
-	return svc, id, nil
+	return svc, ref.ID, nil
 }
 
 // scanState pages through the app's keys matching search, stopping once

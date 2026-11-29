@@ -95,7 +95,7 @@ func TestReconciler_ServiceForRouting(t *testing.T) {
 
 	o := &fakeOpener{}
 	pool := newConnPool("default", &http.Client{}, nil, o.open, nil)
-	rc := newReconciler(context.Background(), nil, "default", home, "", &http.Client{}, reg, pool, nil, nil)
+	rc := newReconciler(context.Background(), nil, "default", home, "", &http.Client{}, reg, pool, nil, nil, nil, nil)
 	t.Cleanup(func() { _ = rc.Close() })
 
 	// Seed an elected active store directly (no apps needed for this routing test).
@@ -133,7 +133,7 @@ func TestReconciler_NoActiveNoStoresDegraded(t *testing.T) {
 	reg := LoadRegistry(home)
 	o := &fakeOpener{}
 	pool := newConnPool("default", &http.Client{}, nil, o.open, nil)
-	rc := newReconciler(context.Background(), nil, "default", home, "", &http.Client{}, reg, pool, nil, nil)
+	rc := newReconciler(context.Background(), nil, "default", home, "", &http.Client{}, reg, pool, nil, nil, nil, nil)
 	t.Cleanup(func() { _ = rc.Close() })
 
 	// No elected store and empty name -> degraded entry, ok=true.
@@ -151,7 +151,7 @@ func TestReconciler_StoresListsAllEntriesAndMutators(t *testing.T) {
 
 	o := &fakeOpener{}
 	pool := newConnPool("default", &http.Client{}, nil, o.open, nil)
-	rc := newReconciler(context.Background(), nil, "default", home, "", &http.Client{}, reg, pool, nil, nil)
+	rc := newReconciler(context.Background(), nil, "default", home, "", &http.Client{}, reg, pool, nil, nil, nil, nil)
 	t.Cleanup(func() { _ = rc.Close() })
 
 	// Elect "autostore" active so the active flag is exercised.
@@ -227,7 +227,7 @@ func TestServiceFor_SidecarComposite(t *testing.T) {
 		Source: discovery.SourceTestcontainers, GRPCPort: 1, SidecarReachable: true,
 	}}}
 	pool := newConnPool("default", &http.Client{}, apps, failingOpener{}.open, nil)
-	rc := newReconciler(context.Background(), apps, "default", "", "", &http.Client{}, nil, pool, nil, nil)
+	rc := newReconciler(context.Background(), apps, "default", "", "", &http.Client{}, nil, pool, nil, nil, nil, nil)
 	t.Cleanup(func() { _ = rc.Close() })
 
 	svc, _, _, ok := rc.ServiceFor("")
@@ -247,7 +247,7 @@ func TestServiceFor_NoEndpointsPreservesErrNoStore(t *testing.T) {
 		AppID: "plain-app", Source: discovery.SourceStandalone,
 	}}}
 	pool := newConnPool("default", &http.Client{}, apps, failingOpener{}.open, nil)
-	rc := newReconciler(context.Background(), apps, "default", "", "", &http.Client{}, nil, pool, nil, nil)
+	rc := newReconciler(context.Background(), apps, "default", "", "", &http.Client{}, nil, pool, nil, nil, nil, nil)
 	t.Cleanup(func() { _ = rc.Close() })
 
 	svc, _, _, ok := rc.ServiceFor("")
@@ -280,7 +280,7 @@ func TestReconciler_ServiceForUnreachableByID(t *testing.T) {
 	require.NotEmpty(t, id)
 
 	pool := newConnPool("default", &http.Client{}, nil, failingOpener{}.open, nil)
-	rc := newReconciler(context.Background(), nil, "default", home, "", &http.Client{}, reg, pool, nil, nil)
+	rc := newReconciler(context.Background(), nil, "default", home, "", &http.Client{}, reg, pool, nil, nil, nil, nil)
 	t.Cleanup(func() { _ = rc.Close() })
 
 	svc, _, _, ok := rc.ServiceFor(id)
@@ -296,7 +296,7 @@ func TestReconciler_ServiceForUnreachableActive(t *testing.T) {
 
 	reg := LoadRegistry(home)
 	pool := newConnPool("default", &http.Client{}, nil, failingOpener{}.open, nil)
-	rc := newReconciler(context.Background(), nil, "default", home, "", &http.Client{}, reg, pool, nil, nil)
+	rc := newReconciler(context.Background(), nil, "default", home, "", &http.Client{}, reg, pool, nil, nil, nil, nil)
 	t.Cleanup(func() { _ = rc.Close() })
 
 	// Elect an active store; the pool's opener will fail to connect to it.
@@ -315,7 +315,7 @@ func TestReconciler_ServiceForNoStoreStillErrNoStore(t *testing.T) {
 	home := t.TempDir()
 	reg := LoadRegistry(home)
 	pool := newConnPool("default", &http.Client{}, nil, failingOpener{}.open, nil)
-	rc := newReconciler(context.Background(), nil, "default", home, "", &http.Client{}, reg, pool, nil, nil)
+	rc := newReconciler(context.Background(), nil, "default", home, "", &http.Client{}, reg, pool, nil, nil, nil, nil)
 	t.Cleanup(func() { _ = rc.Close() })
 
 	// No elected store and empty id -> degraded/ErrNoStore (genuinely no store).
@@ -329,7 +329,7 @@ func TestReconciler_ServiceForUnknownID(t *testing.T) {
 	home := t.TempDir()
 	reg := LoadRegistry(home)
 	pool := newConnPool("default", &http.Client{}, nil, failingOpener{}.open, nil)
-	rc := newReconciler(context.Background(), nil, "default", home, "", &http.Client{}, reg, pool, nil, nil)
+	rc := newReconciler(context.Background(), nil, "default", home, "", &http.Client{}, reg, pool, nil, nil, nil, nil)
 	t.Cleanup(func() { _ = rc.Close() })
 
 	_, _, _, ok := rc.ServiceFor("nosuchid")
@@ -363,7 +363,7 @@ func TestReconciler_BaseCtxCancelAbortsPreWarm(t *testing.T) {
 	pool := newConnPool("default", &http.Client{}, nil, o.open, nil)
 	reg := LoadRegistry(home)
 	// stateStorePath = compPath so reconcile detects and elects it, then pre-warms.
-	rc := newReconciler(ctx, nil, "default", home, compPath, &http.Client{}, reg, pool, nil, nil)
+	rc := newReconciler(ctx, nil, "default", home, compPath, &http.Client{}, reg, pool, nil, nil, nil, nil)
 	t.Cleanup(func() { _ = rc.Close() })
 
 	done := make(chan struct{})
@@ -417,7 +417,7 @@ func TestComponentFor_WarnsOnUnresolvedSecrets(t *testing.T) {
 
 	o := &fakeOpener{}
 	pool := newConnPool("default", &http.Client{}, nil, o.open, nil)
-	rc := newReconciler(context.Background(), nil, "default", home, "", &http.Client{}, reg, pool, nil, nil)
+	rc := newReconciler(context.Background(), nil, "default", home, "", &http.Client{}, reg, pool, nil, nil, nil, nil)
 	t.Cleanup(func() { _ = rc.Close() })
 
 	_, ok := rc.componentFor(id)
@@ -433,7 +433,7 @@ func TestAddStoreDuplicateNameFriendlyError(t *testing.T) {
 	reg := LoadRegistry(home)
 	o := &fakeOpener{}
 	pool := newConnPool("default", &http.Client{}, nil, o.open, nil)
-	rc := newReconciler(context.Background(), nil, "default", home, "", &http.Client{}, reg, pool, nil, nil)
+	rc := newReconciler(context.Background(), nil, "default", home, "", &http.Client{}, reg, pool, nil, nil, nil, nil)
 	t.Cleanup(func() { _ = rc.Close() })
 
 	require.NoError(t, rc.AddStore("dup", "state.redis", map[string]string{"redisHost": "h"}))
@@ -463,7 +463,7 @@ func TestReconciler_StoresOrderingAndDismissedFilter(t *testing.T) {
 
 	o := &fakeOpener{}
 	pool := newConnPool("default", &http.Client{}, nil, o.open, nil)
-	rc := newReconciler(context.Background(), nil, "default", home, "", &http.Client{}, reg, pool, nil, nil)
+	rc := newReconciler(context.Background(), nil, "default", home, "", &http.Client{}, reg, pool, nil, nil, nil, nil)
 	t.Cleanup(func() { _ = rc.Close() })
 
 	// No active store: pure recency order, newest first.
@@ -519,7 +519,7 @@ func TestReconciler_DeleteStoreRefusesActive(t *testing.T) {
 
 	o := &fakeOpener{}
 	pool := newConnPool("default", &http.Client{}, nil, o.open, nil)
-	rc := newReconciler(context.Background(), nil, "default", home, "", &http.Client{}, reg, pool, nil, nil)
+	rc := newReconciler(context.Background(), nil, "default", home, "", &http.Client{}, reg, pool, nil, nil, nil, nil)
 	t.Cleanup(func() { _ = rc.Close() })
 
 	active := statestore.Component{Name: "autostore", Type: "state.sqlite", Path: autoPath,
@@ -567,7 +567,7 @@ spec:
 			}),
 		}
 	}
-	rc := newReconciler(context.Background(), nil, "default", "", "", nil, nil, nil, composeEnv, nil)
+	rc := newReconciler(context.Background(), nil, "default", "", "", nil, nil, nil, composeEnv, nil, nil, nil)
 	c := statestore.Component{
 		Name: "statestore", Type: "state.redis", Path: filepath.Join(dir, "statestore.yaml"),
 		Metadata: map[string]string{"redisHost": "redis:6379"},
@@ -596,7 +596,7 @@ func TestTranslateDocsLayoutStore(t *testing.T) {
 			}),
 		}
 	}
-	rc := newReconciler(context.Background(), nil, "default", "", "", nil, nil, nil, composeEnv, nil)
+	rc := newReconciler(context.Background(), nil, "default", "", "", nil, nil, nil, composeEnv, nil, nil, nil)
 	c := statestore.Component{
 		Name: "statestore", Type: "state.redis", Path: filepath.Join(dir, "statestore.yaml"),
 		Metadata: map[string]string{"redisHost": "redis:6379"},
@@ -614,7 +614,7 @@ func TestReconciler_UndismissActiveStore(t *testing.T) {
 
 	o := &fakeOpener{}
 	pool := newConnPool("default", &http.Client{}, nil, o.open, nil)
-	rc := newReconciler(context.Background(), nil, "default", home, "", &http.Client{}, reg, pool, nil, nil)
+	rc := newReconciler(context.Background(), nil, "default", home, "", &http.Client{}, reg, pool, nil, nil, nil, nil)
 	t.Cleanup(func() { _ = rc.Close() })
 
 	// Tombstone it, then simulate reconcile electing it active.
@@ -665,7 +665,7 @@ func TestReconciler_UndismissAppProvidedRunningStore(t *testing.T) {
 
 	o := &fakeOpener{}
 	pool := newConnPool("default", &http.Client{}, nil, o.open, nil)
-	rc := newReconciler(context.Background(), nil, "default", home, "", &http.Client{}, reg, pool, nil, nil)
+	rc := newReconciler(context.Background(), nil, "default", home, "", &http.Client{}, reg, pool, nil, nil, nil, nil)
 	t.Cleanup(func() { _ = rc.Close() })
 
 	// Two RUNNING apps, each providing its own store. App A's store wins

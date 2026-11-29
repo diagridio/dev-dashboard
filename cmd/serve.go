@@ -82,6 +82,10 @@ type serveDeps struct {
 	// filesystem (testcontainers-extracted component YAML); nil when the
 	// testcontainers scanner is disabled (aspire mode, tests).
 	ExtraResources func() []resources.Resource
+	// TestcontainersFiles supplies the component files extracted from
+	// Testcontainers daprd containers, for actor store matching only (never
+	// detection or election); nil when that scanner is disabled.
+	TestcontainersFiles func() []discovery.ExtractedFile
 }
 
 // tcExtraResources adapts the testcontainers scanner's extracted files into
@@ -129,7 +133,7 @@ func assembleOptions(ctx context.Context, deps serveDeps, dist fs.FS) (server.Op
 
 	// Build the reconciler that owns all apps-derived state (resource paths,
 	// detected state stores, active-store election) plus the registry and pool.
-	rc := newReconciler(ctx, appsSvc, deps.Namespace, deps.HomeDir, deps.StateStorePath, deps.HTTPClient, registry, pool, deps.ComposeEnv, deps.ResourcesPaths)
+	rc := newReconciler(ctx, appsSvc, deps.Namespace, deps.HomeDir, deps.StateStorePath, deps.HTTPClient, registry, pool, deps.ComposeEnv, deps.ResourcesPaths, deps.TestcontainersEnv, deps.TestcontainersFiles)
 
 	// Seed once synchronously from the boot snapshot so the first request is
 	// correct. Best-effort: an empty/failed list yields an empty derived state.

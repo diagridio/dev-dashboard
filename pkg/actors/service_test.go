@@ -130,7 +130,7 @@ func configApp(t *testing.T, body string) int {
 	return p
 }
 
-func newTestService(t *testing.T, sched *svcSched, store *fakeStore, resolved func(discovery.Instance) (string, string, bool), mk func(base discovery.Instance) []discovery.Instance) *Service {
+func newTestService(t *testing.T, sched *svcSched, store *fakeStore, resolved func(discovery.Instance) StoreRef, mk func(base discovery.Instance) []discovery.Instance) *Service {
 	t.Helper()
 	base, conns := startSched(t, sched)
 	apps := &svcApps{instances: mk(base)}
@@ -141,7 +141,7 @@ func newTestService(t *testing.T, sched *svcSched, store *fakeStore, resolved fu
 		return store, true
 	}
 	if resolved == nil {
-		resolved = func(discovery.Instance) (string, string, bool) { return "store-1", "statestore", true }
+		resolved = func(discovery.Instance) StoreRef { return StoreRef{ID: "store-1", Name: "statestore", OK: true} }
 	}
 	return NewService(apps, conns, NewConfigReader(http.DefaultClient, time.Minute), stateFor, resolved, http.DefaultClient)
 }
@@ -263,7 +263,7 @@ func TestActorTypeMergesIDs(t *testing.T) {
 
 func TestActorTypeNoStore(t *testing.T) {
 	sched := &svcSched{reminders: map[string][]string{"Deck": {"d3"}}}
-	resolve := func(discovery.Instance) (string, string, bool) { return "", "statestore", false }
+	resolve := func(discovery.Instance) StoreRef { return StoreRef{Name: "statestore"} }
 	svc := newTestService(t, sched, &fakeStore{}, resolve, func(b discovery.Instance) []discovery.Instance {
 		b.Actors = []discovery.ActorType{{Type: "Deck", Count: 1}}
 		return []discovery.Instance{b}
@@ -303,7 +303,7 @@ func TestActorTypeTruncated(t *testing.T) {
 
 func TestActorDetailSectionsIndependent(t *testing.T) {
 	sched := &svcSched{reminders: map[string][]string{"Deck": {"d1", "d2"}}}
-	resolve := func(discovery.Instance) (string, string, bool) { return "", "", false }
+	resolve := func(discovery.Instance) StoreRef { return StoreRef{} }
 	svc := newTestService(t, sched, nil, resolve, func(b discovery.Instance) []discovery.Instance {
 		b.RuntimeVersion = "1.18.0"
 		b.Actors = []discovery.ActorType{{Type: "Deck", Count: 1}}
@@ -402,5 +402,21 @@ func TestActorDetailStateTruncated(t *testing.T) {
 	}
 	if d.StateTruncated || !strings.Contains(mustJSON(t, d), `"stateTruncated":false`) {
 		t.Fatalf("want stateTruncated false: %s", mustJSON(t, d))
+	}
+}
+
+func TestOpenStoreShowsHint(t *testing.T) {
+	sched := &svcSched{}
+	resolve := func(discovery.Instance) StoreRef { return StoreRef{Name: "statestore", Hint: "x"} }
+	svc := newTestService(t, sched, &fakeStore{}, resolve, func(b discovery.Instance) []discovery.Instance {
+		b.Actors = []discovery.ActorType{{Type: "Deck", Count: 1}}
+		return []discovery.Instance{b}
+	})
+	d, err := svc.Type(context.Background(), "orders", "Deck")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.StateUnavailable == nil || !strings.Contains(d.StateUnavailable.Reason, "x") {
+		t.Fatalf("state reason: %+v", d.StateUnavailable)
 	}
 }

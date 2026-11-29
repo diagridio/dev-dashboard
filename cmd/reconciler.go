@@ -56,6 +56,11 @@ type reconciler struct {
 	// extraResPaths are appended to the reconciler's resource scan paths on every
 	// reconcile (aspire-mode DEVDASHBOARD_RESOURCES_PATH); nil in host mode.
 	extraResPaths []string
+	// tcEnv returns the Testcontainers address context and tcFiles the
+	// component files extracted from Testcontainers daprd containers (nil = no
+	// Testcontainers scanner). They feed actor store matching only.
+	tcEnv   func() discovery.TestcontainersEnv
+	tcFiles func() []discovery.ExtractedFile
 
 	reconciling atomic.Bool // single-flight guard for background reconciles
 
@@ -71,7 +76,9 @@ type reconciler struct {
 // process-lifetime base context: store-open contexts derive from it so that
 // shutdown (Ctrl-C) aborts in-flight dials instead of blocking on them.
 // composeEnv returns the compose endpoint/mount context; nil disables translation.
-func newReconciler(ctx context.Context, apps discovery.Service, namespace, homeDir, stateStorePath string, client *http.Client, registry *ConnRegistry, pool *connPool, composeEnv func() discovery.ComposeEnv, extraResPaths []string) *reconciler {
+// tc and tcFiles supply the Testcontainers address context and extracted
+// component files for actor store matching; nil when that scanner is off.
+func newReconciler(ctx context.Context, apps discovery.Service, namespace, homeDir, stateStorePath string, client *http.Client, registry *ConnRegistry, pool *connPool, composeEnv func() discovery.ComposeEnv, extraResPaths []string, tc func() discovery.TestcontainersEnv, tcFiles func() []discovery.ExtractedFile) *reconciler {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -86,6 +93,8 @@ func newReconciler(ctx context.Context, apps discovery.Service, namespace, homeD
 		pool:           pool,
 		composeEnv:     composeEnv,
 		extraResPaths:  extraResPaths,
+		tcEnv:          tc,
+		tcFiles:        tcFiles,
 		// The degraded entry has a nil store: every operation fails with
 		// ErrNoStore before any key/namespace resolution, so no appNS map.
 		degraded:    buildStoreEntry(nil, namespace, client, apps, nil),
@@ -359,10 +368,16 @@ func underScanPath(compPath, scanPath string) bool {
 // use their inline metadata. ok=false means no registry entry with that id.
 func (rc *reconciler) componentFor(id string) (statestore.Component, bool) {
 	if rc.registry == nil {
-		// No registry (container posture): the only addressable stores are
-		// the elected ones Stores() lists, under the same auto-entry ids.
+		// No registry (container posture): the addressable stores are the
+		// elected ones Stores() lists, under the same auto-entry ids, plus the
+		// actor stores matched under DEVDASHBOARD_RESOURCES_PATH (never listed).
 		if active := rc.activeComponent(); active != nil && entryID(SourceAuto, normPath(active.Path)) == id {
 			return *active, true
+		}
+		for _, c := range rc.resourcesPathComponents() {
+			if entryID(SourceAuto, normPath(c.Path)) == id {
+				return c, true
+			}
 		}
 		return statestore.Component{}, false
 	}
@@ -566,6 +581,11 @@ func (rc *reconciler) resolveComponent(id string) (comp statestore.Component, de
 			return statestore.Component{}, true, true
 		}
 		comp = *active
+	} else if strings.HasPrefix(id, tcSource+"-") {
+		// An extracted Testcontainers actor store: translated through the
+		// Testcontainers address table, never the compose one.
+		c, ok := rc.tcComponentFor(id)
+		return c, false, ok
 	} else {
 		c, ok := rc.componentFor(id)
 		if !ok {

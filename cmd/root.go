@@ -151,6 +151,7 @@ func runServe(ctx context.Context, mode Mode, containerPosture bool, settings se
 		caps          *server.Capabilities
 		appNS         map[string]string
 		extraRes      func() []resources.Resource
+		tcFiles       func() []discovery.ExtractedFile
 	)
 	switch {
 	case containerPosture:
@@ -181,6 +182,7 @@ func runServe(ctx context.Context, mode Mode, containerPosture bool, settings se
 			scanners = append(scanners, tcSrc.Scanner())
 			tcEnv = tcSrc.Env
 			extraRes = tcExtraResources(tcSrc)
+			tcFiles = tcSrc.Files
 		}
 		if src.AspireContract {
 			as, err := discovery.NewContractScanner(os.Getenv, discovery.SourceAspire)
@@ -219,28 +221,29 @@ func runServe(ctx context.Context, mode Mode, containerPosture bool, settings se
 
 	telemetry := telemetryEnabled(os.Getenv)
 	opts, closers := assembleOptions(ctx, serveDeps{
-		NewsFeed:          newsFeed,
-		BasePath:          basePath,
-		StateStorePath:    settings.StateStore,
-		Namespace:         settings.Namespace,
-		Apps:              appsSvc,
-		Lifecycle:         lifeMgr,
-		ControlPlane:      controlplane.New(cpSourcesFor(mode)),
-		HomeDir:           home,
-		HTTPClient:        &http.Client{Timeout: 10 * time.Second},
-		ComposeEnv:        composeEnv,
-		TestcontainersEnv: tcEnv,
-		ContainerLogs:     containerLogs,
-		TelemetryEnabled:  telemetry,
-		UpdateCheck:       updateCheck,
-		AllowNonLoopback:  containerPosture,
-		AllowedHosts:      settings.AllowedHosts,
-		ListenPort:        settings.Port,
-		Capabilities:      caps,
-		ResourcesPaths:    settings.ResourcesPaths,
-		QuietRegistry:     containerPosture,
-		AppNamespaces:     appNS,
-		ExtraResources:    extraRes,
+		NewsFeed:            newsFeed,
+		BasePath:            basePath,
+		StateStorePath:      settings.StateStore,
+		Namespace:           settings.Namespace,
+		Apps:                appsSvc,
+		Lifecycle:           lifeMgr,
+		ControlPlane:        controlplane.New(cpSourcesFor(mode)),
+		HomeDir:             home,
+		HTTPClient:          &http.Client{Timeout: 10 * time.Second},
+		ComposeEnv:          composeEnv,
+		TestcontainersEnv:   tcEnv,
+		ContainerLogs:       containerLogs,
+		TelemetryEnabled:    telemetry,
+		UpdateCheck:         updateCheck,
+		AllowNonLoopback:    containerPosture,
+		AllowedHosts:        settings.AllowedHosts,
+		ListenPort:          settings.Port,
+		Capabilities:        caps,
+		ResourcesPaths:      settings.ResourcesPaths,
+		QuietRegistry:       containerPosture,
+		AppNamespaces:       appNS,
+		ExtraResources:      extraRes,
+		TestcontainersFiles: tcFiles,
 	}, dist)
 	for _, close := range closers {
 		close := close
