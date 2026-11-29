@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"sort"
+	"strconv"
 	"sync"
 	"time"
 )
@@ -63,6 +65,8 @@ type ScanResult struct {
 	// AppAddr is host:port where the dashboard reaches the app's port
 	// ("" = unknown).
 	AppAddr string
+	// ContractPrefix is "DEVDASHBOARD_APP_<i>" for contract apps, "" otherwise.
+	ContractPrefix string
 
 	// DaprHTTPBaseURL, when set (contract source: aspire or compose), replaces
 	// http://127.0.0.1:<HTTPPort> as the daprd HTTP endpoint for health,
@@ -213,7 +217,7 @@ func (s *service) enrich(ctx context.Context, r ScanResult) Instance {
 		Source: r.Source, ComposeProject: r.ComposeProject, ComposeService: r.ComposeService,
 		DaprdContainerID: r.DaprdContainerID, DaprdContainerName: r.DaprdContainerName,
 		AppContainerID: r.AppContainerID, AppContainerName: r.AppContainerName,
-		SidecarReachable: r.SidecarReachable, SidecarHint: r.SidecarHint, AppAddr: r.AppAddr,
+		SidecarReachable: r.SidecarReachable, SidecarHint: r.SidecarHint, AppAddr: r.AppAddr, ContractPrefix: r.ContractPrefix,
 		AppStatus: r.AppStatus, DaprdStatus: r.DaprdStatus,
 		DaprHTTPBaseURL: r.DaprHTTPBaseURL, DaprGRPCAddr: r.DaprGRPCAddr, DaprGRPCTLS: r.DaprGRPCTLS, Namespace: r.Namespace, Label: r.Label,
 		TestcontainersSession: r.TestcontainersSession,
@@ -235,6 +239,9 @@ func (s *service) enrich(ctx context.Context, r ScanResult) Instance {
 	}
 	if in.Source == SourceAspire {
 		in.IsAspire = true
+	}
+	if in.Source == SourceStandalone && in.AppAddr == "" && in.AppPort > 0 {
+		in.AppAddr = net.JoinHostPort("127.0.0.1", strconv.Itoa(in.AppPort))
 	}
 	if in.Source == SourceStandalone {
 		in.DaprdStatus = StatusRunning // the process scan saw daprd alive
@@ -345,6 +352,11 @@ func (s *service) enrich(ctx context.Context, r ScanResult) Instance {
 				in.AppPort = md.AppPort
 			}
 			in.AppStatus = s.contractAppStatus(r.DaprHTTPBaseURL, md)
+			// A contract _APP_ADDR (copied from the scan) always wins; else
+			// derive the in-network address from the sidecar's app channel.
+			if in.AppAddr == "" {
+				in.AppAddr = contractAppProbeAddr(r.DaprHTTPBaseURL, md.AppChannelAddress, md.AppPort)
+			}
 		}
 		return in
 	}

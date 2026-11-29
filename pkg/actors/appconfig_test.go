@@ -51,7 +51,7 @@ func instanceFor(t *testing.T, srv *httptest.Server, started string) discovery.I
 	require.NoError(t, err)
 	port, err := strconv.Atoi(u.Port())
 	require.NoError(t, err)
-	return discovery.Instance{AppID: "app", InstanceKey: "app", AppPort: port, AppStartedAt: started}
+	return discovery.Instance{AppID: "app", InstanceKey: "app", AppPort: port, AppAddr: u.Host, AppStartedAt: started}
 }
 
 func TestConfigReaderUnsupported(t *testing.T) {
@@ -70,7 +70,7 @@ func TestConfigReaderUnsupported(t *testing.T) {
 	}
 
 	in := instanceFor(t, srv, "t0")
-	in.AppPort = 0
+	in.AppAddr = ""
 	_, err := r.Get(context.Background(), in)
 	assert.ErrorIs(t, err, ErrConfigUnreachable)
 	assert.Zero(t, hits.Load())
@@ -148,14 +148,26 @@ func TestConfigReaderNonConfigJSONIsUnreachable(t *testing.T) {
 	assert.ErrorIs(t, err, ErrConfigUnreachable)
 }
 
-func TestConfigReaderSkipsCompose(t *testing.T) {
-	srv, hits := countingServer(t, `{"entities":["Deck"]}`)
-	r := NewConfigReader(srv.Client(), time.Minute)
-	in := instanceFor(t, srv, "t0")
-	in.Source = discovery.SourceCompose
-	_, err := r.Get(context.Background(), in)
-	assert.ErrorIs(t, err, ErrConfigUnreachable)
-	assert.Zero(t, hits.Load(), "compose AppPort is the in-container port; no request")
+func TestConfigDialsAppAddr(t *testing.T) {
+	for _, source := range []string{discovery.SourceCompose, discovery.SourceTestcontainers, discovery.SourceStandalone} {
+		srv, hits := countingServer(t, `{"entities":["Deck"],"actorIdleTimeout":"3m"}`)
+		r := NewConfigReader(srv.Client(), time.Minute)
+		in := instanceFor(t, srv, "t0")
+		in.Source = source
+		in.AppPort = 1 // the in-container port must not be dialed
+		cfg, err := r.Get(context.Background(), in)
+		require.NoError(t, err, source)
+		assert.Equal(t, "3m", cfg.ActorIdleTimeout, source)
+		assert.EqualValues(t, 1, hits.Load(), source)
+	}
+}
+
+func TestConfigNeedsAppAddrHint(t *testing.T) {
+	r := NewConfigReader(http.DefaultClient, time.Minute)
+	_, err := r.Get(context.Background(), discovery.Instance{AppID: "app", AppPort: 8080, ContractPrefix: "DEVDASHBOARD_APP_2"})
+	require.ErrorIs(t, err, ErrConfigNeedsAppAddr)
+	assert.Contains(t, err.Error(), "DEVDASHBOARD_APP_2_APP_ADDR")
+	assert.Equal(t, err.Error(), reason(err).Reason, "hint passes through to the row")
 }
 
 func TestConfigReaderCancelledCallerNotCached(t *testing.T) {

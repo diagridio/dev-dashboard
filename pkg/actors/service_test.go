@@ -159,7 +159,7 @@ func TestActorsListIncludesConfigAndReminders(t *testing.T) {
 	port := configApp(t, `{"entities":["Deck"],"actorIdleTimeout":"5m"}`)
 	sched := &svcSched{reminders: map[string][]string{"Deck": {"d1", "d2"}}}
 	svc := newTestService(t, sched, nil, nil, func(b discovery.Instance) []discovery.Instance {
-		b.InstanceKey, b.AppPort = "orders-1", port
+		b.InstanceKey, b.AppPort, b.AppAddr = "orders-1", port, fmt.Sprintf("127.0.0.1:%d", port)
 		b.Placement, b.ActorRuntimeStatus, b.ActorHostReady = "placement: connected", "RUNNING", true
 		b.Actors = []discovery.ActorType{{Type: "Deck", Count: 3}}
 		other := discovery.Instance{AppID: "other", InstanceKey: "other", Actors: []discovery.ActorType{{Type: "Cart"}}}

@@ -38,6 +38,8 @@ type Instance struct {
 	SidecarHint string `json:"sidecarHint,omitempty"`
 	// AppAddr is host:port where the dashboard reaches the app's port ("" = unknown).
 	AppAddr string `json:"appAddr,omitempty"`
+	// ContractPrefix is "DEVDASHBOARD_APP_<i>" for contract apps, "" otherwise.
+	ContractPrefix string `json:"contractPrefix,omitempty"`
 	// DaprHTTPBaseURL is the daprd HTTP endpoint for contract-declared apps
 	// ("" otherwise; consumers fall back to 127.0.0.1:httpPort).
 	DaprHTTPBaseURL string `json:"daprHttpBaseUrl,omitempty"`
