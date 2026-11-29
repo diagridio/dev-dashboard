@@ -181,7 +181,7 @@ func (s *TestcontainersSource) scanOnce() ([]ScanResult, TestcontainersEnv, erro
 			r.DaprdStartedAt = c.StartedAt
 		}
 		r.SidecarReachable = r.HTTPPort != 0
-		r.AppAddr = testcontainersAppAddr(env.Addrs, r.TestcontainersSession, args)
+		r.AppAddr, r.AppAddrHint = testcontainersAppAddr(env.Addrs, r.TestcontainersSession, args)
 		if args.ResourcesPath != "" {
 			r.ResourcePaths = []string{c.Name + ":" + args.ResourcesPath}
 			s.extractResources(ctx, c, args.ResourcesPath)
@@ -268,19 +268,30 @@ func extractionRetryable(scanCtx context.Context, err error) bool {
 
 // testcontainersAppAddr returns the host-reachable app address: the app runs
 // on the host (loopback or a host alias) or in a labelled container whose
-// published port is looked up. "" when there is no app port or the container
-// port isn't published.
-func testcontainersAppAddr(t *addrmap.Table, session string, args daprdArgs) string {
+// published port is looked up. The address is "" when there is no app port or
+// the container port isn't published; the hint then names the port.
+func testcontainersAppAddr(t *addrmap.Table, session string, args daprdArgs) (addr, hint string) {
 	if args.AppPort == 0 {
-		return ""
+		return "", ""
 	}
 	host := args.AppChannelAddress
 	if isLoopbackHost(host) || host == "host.testcontainers.internal" || host == "host.docker.internal" {
-		return net.JoinHostPort("127.0.0.1", strconv.Itoa(args.AppPort))
+		return net.JoinHostPort("127.0.0.1", strconv.Itoa(args.AppPort)), ""
 	}
-	addr, err := t.Resolve(session, net.JoinHostPort(host, strconv.Itoa(args.AppPort)))
+	return resolveAppAddr(t, session, net.JoinHostPort(host, strconv.Itoa(args.AppPort)))
+}
+
+// resolveAppAddr maps an in-network app address to a host-reachable one. When
+// the app's container port isn't published, the address is "" and the hint
+// names the port and container.
+func resolveAppAddr(t *addrmap.Table, group, inNetwork string) (addr, hint string) {
+	addr, err := t.Resolve(group, inNetwork)
+	var unpub *addrmap.UnpublishedError
+	if errors.As(err, &unpub) {
+		return "", unpub.Error() + " to the host; publish it so the dashboard can read the app's actor config"
+	}
 	if err != nil {
-		return ""
+		return "", ""
 	}
-	return addr
+	return addr, ""
 }

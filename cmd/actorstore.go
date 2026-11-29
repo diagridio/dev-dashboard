@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -10,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/diagridio/dev-dashboard/pkg/actors"
+	"github.com/diagridio/dev-dashboard/pkg/addrmap"
 	"github.com/diagridio/dev-dashboard/pkg/discovery"
 	"github.com/diagridio/dev-dashboard/pkg/statestore"
 )
@@ -60,7 +62,7 @@ func (rc *reconciler) ActorStoreFor(in discovery.Instance) actors.StoreRef {
 	if rc.registry == nil {
 		// Container posture: no registry, so no manual connections.
 		if comp, ok := rc.tcActorComponent(in, loaded); ok {
-			return actors.StoreRef{ID: tcStoreID(comp.Path), Name: comp.Name, OK: true}
+			return rc.tcActorRef(comp)
 		}
 		return rc.containerActorStore(loaded)
 	}
@@ -103,7 +105,7 @@ func (rc *reconciler) ActorStoreFor(in discovery.Instance) actors.StoreRef {
 	// Testcontainers: components extracted from the app's own daprd container.
 	// Explicit settings above still win over them.
 	if comp, ok := rc.tcActorComponent(in, loaded); ok {
-		return actors.StoreRef{ID: tcStoreID(comp.Path), Name: comp.Name, OK: true}
+		return rc.tcActorRef(comp)
 	}
 	if notOwnName != "" {
 		return actors.StoreRef{Name: notOwnName, Hint: notOwnHint(notOwnName, notOwnPaths, own)}
@@ -226,30 +228,50 @@ func (rc *reconciler) tcActorComponent(in discovery.Instance, loaded map[string]
 func (rc *reconciler) tcComponentFor(id string) (statestore.Component, bool) {
 	for _, c := range rc.tcComponents() {
 		if tcStoreID(c.Path) == id {
-			return rc.tcTranslate(c), true
+			translated, _ := rc.tcTranslate(c)
+			return translated, true
 		}
 	}
 	return statestore.Component{}, false
 }
 
+// tcActorRef is the store ref for the app's own extracted component. When its
+// store address is a container port that isn't published, the dashboard can't
+// reach it, so the ref carries a hint naming the port and container instead.
+func (rc *reconciler) tcActorRef(c statestore.Component) actors.StoreRef {
+	if _, unpub := rc.tcTranslate(c); unpub != nil {
+		return actors.StoreRef{Name: c.Name, Hint: fmt.Sprintf(
+			"This app's actor state store %q runs in a Testcontainers container, but %s to the host. "+
+				"Publish port %d of %s so the dashboard can read actor state.",
+			c.Name, unpub.Error(), unpub.Port, unpub.Container)}
+	}
+	return actors.StoreRef{ID: tcStoreID(c.Path), Name: c.Name, OK: true}
+}
+
 // tcTranslate rewrites an extracted component's store address through the
 // Testcontainers address table, using the session of the container the file
-// came from. Unknown hosts pass through.
-func (rc *reconciler) tcTranslate(c statestore.Component) statestore.Component {
+// came from. Unknown hosts pass through. A store host that is a known
+// container whose port isn't published also passes through, and the error
+// says which port.
+func (rc *reconciler) tcTranslate(c statestore.Component) (statestore.Component, *addrmap.UnpublishedError) {
 	if rc.tcEnv == nil {
-		return c
+		return c, nil
 	}
 	env := rc.tcEnv()
 	container, _, _ := strings.Cut(c.Path, ":")
 	group := env.ContainerSession[container]
+	var unpub *addrmap.UnpublishedError
 	hosts := func(host string, port int) (string, bool) {
 		addr, err := env.Addrs.Resolve(group, net.JoinHostPort(host, strconv.Itoa(port)))
 		if err != nil {
+			if unpub == nil {
+				errors.As(err, &unpub)
+			}
 			return "", false
 		}
 		return addr, true
 	}
-	return statestore.Translate(c, hosts, nil)
+	return statestore.Translate(c, hosts, nil), unpub
 }
 
 // containerPathUnder reports whether a "<container>:<path>" sits under one of

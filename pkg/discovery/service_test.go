@@ -857,6 +857,11 @@ func TestAppAddrAspireContractNoFallback(t *testing.T) {
 	require.Equal(t, "", in.AppAddr)
 }
 
+func TestAppAddrHintCarriedToInstance(t *testing.T) {
+	in := appAddrService(t, ScanResult{AppID: "orders", Source: SourceCompose, AppPort: 8080, AppAddrHint: "port 8080 of app isn't published"}, 8080, "")
+	require.Equal(t, "port 8080 of app isn't published", in.AppAddrHint)
+}
+
 func TestAppAddrStandalone(t *testing.T) {
 	in := appAddrService(t, ScanResult{AppID: "orders", Source: SourceStandalone, AppPort: 7000}, 7000, "")
 	require.Equal(t, "127.0.0.1:7000", in.AppAddr)

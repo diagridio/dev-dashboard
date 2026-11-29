@@ -227,9 +227,7 @@ func (s *ComposeSource) scanOnce() ([]ScanResult, ComposeEnv, error) {
 			if isLoopbackHost(host) {
 				host = ownerService(owner)
 			}
-			if addr, err := env.Addrs.Resolve(c.Project, net.JoinHostPort(host, strconv.Itoa(args.AppPort))); err == nil {
-				r.AppAddr = addr
-			}
+			r.AppAddr, r.AppAddrHint = resolveAppAddr(env.Addrs, c.Project, net.JoinHostPort(host, strconv.Itoa(args.AppPort)))
 		}
 		if ok {
 			r.AppContainerID = app.ID

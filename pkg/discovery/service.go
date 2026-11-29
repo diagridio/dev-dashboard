@@ -71,6 +71,9 @@ type ScanResult struct {
 	// AppAddr is host:port where the dashboard reaches the app's port
 	// ("" = unknown).
 	AppAddr string
+	// AppAddrHint says why AppAddr is unknown, e.g. "port 8080 of app isn't
+	// published" ("" when known or there is nothing to name).
+	AppAddrHint string
 	// ContractPrefix is "DEVDASHBOARD_APP_<i>" for contract apps, "" otherwise.
 	ContractPrefix string
 	// DaprGRPCDerived is true when DaprGRPCAddr was guessed from the HTTP base
@@ -235,7 +238,7 @@ func (s *service) enrich(ctx context.Context, r ScanResult) Instance {
 		Source: r.Source, ComposeProject: r.ComposeProject, ComposeService: r.ComposeService,
 		DaprdContainerID: r.DaprdContainerID, DaprdContainerName: r.DaprdContainerName,
 		AppContainerID: r.AppContainerID, AppContainerName: r.AppContainerName,
-		SidecarReachable: r.SidecarReachable, SidecarHint: r.SidecarHint, AppAddr: r.AppAddr, ContractPrefix: r.ContractPrefix, DaprGRPCDerived: r.DaprGRPCDerived,
+		SidecarReachable: r.SidecarReachable, SidecarHint: r.SidecarHint, AppAddr: r.AppAddr, AppAddrHint: r.AppAddrHint, ContractPrefix: r.ContractPrefix, DaprGRPCDerived: r.DaprGRPCDerived,
 		AppStatus: r.AppStatus, DaprdStatus: r.DaprdStatus,
 		DaprHTTPBaseURL: r.DaprHTTPBaseURL, DaprGRPCAddr: r.DaprGRPCAddr, DaprGRPCTLS: r.DaprGRPCTLS, Namespace: r.Namespace, Label: r.Label,
 		TestcontainersSession: r.TestcontainersSession,

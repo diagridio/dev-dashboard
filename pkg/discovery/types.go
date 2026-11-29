@@ -38,6 +38,9 @@ type Instance struct {
 	SidecarHint string `json:"sidecarHint,omitempty"`
 	// AppAddr is host:port where the dashboard reaches the app's port ("" = unknown).
 	AppAddr string `json:"appAddr,omitempty"`
+	// AppAddrHint says why AppAddr is unknown, naming the port and container
+	// ("" when AppAddr is known or there is nothing to name).
+	AppAddrHint string `json:"appAddrHint,omitempty"`
 	// ContractPrefix is "DEVDASHBOARD_APP_<i>" for contract apps, "" otherwise.
 	ContractPrefix string `json:"contractPrefix,omitempty"`
 	// DaprGRPCDerived is true when DaprGRPCAddr was guessed from the HTTP base

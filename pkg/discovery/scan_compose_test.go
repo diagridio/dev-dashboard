@@ -348,6 +348,11 @@ func TestComposeAppAddr(t *testing.T) {
 		`"-app-port", "8080"`)).Scanner()()
 	require.NoError(t, err)
 	require.Empty(t, results[0].AppAddr)
+	require.Contains(t, results[0].AppAddrHint, "port 8080 of app isn't published", "the reason names the port and container")
+	// A published app port leaves no hint.
+	results, err = NewComposeSource(docsLayoutRunner(t, ports, `"-app-port", "8080"`)).Scanner()()
+	require.NoError(t, err)
+	require.Empty(t, results[0].AppAddrHint)
 }
 
 // appJoinsDaprdRunner mimics the layout where the app joins daprd's network

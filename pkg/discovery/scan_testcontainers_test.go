@@ -322,6 +322,21 @@ func TestTestcontainersAppAddrContainerApp(t *testing.T) {
 	require.Equal(t, "localhost:55021", results[0].AppAddr)
 }
 
+func TestTestcontainersAppAddrUnpublished(t *testing.T) {
+	// The app container publishes another port, not the app port 8080.
+	inspect := strings.Replace(tcEnvInspectJSON(`"--app-channel-address", "myapp", `),
+		`"8080/tcp": [ { "HostPort": "55021" } ]`, `"9999/tcp": [ { "HostPort": "55021" } ]`, 1)
+	src := NewTestcontainersSource(&fakeCRT{responses: map[string][]byte{
+		"ps -aq":     []byte("d1\nr1\nm1\n"),
+		"inspect d1": []byte(inspect),
+	}})
+	results, err := src.Scanner()()
+	require.NoError(t, err)
+	require.Len(t, results, 1)
+	require.Empty(t, results[0].AppAddr)
+	require.Contains(t, results[0].AppAddrHint, "port 8080 of myapp_c isn't published")
+}
+
 func TestTestcontainersAppAddrHostApp(t *testing.T) {
 	for _, args := range []string{`"--app-channel-address", "host.testcontainers.internal", `, ""} {
 		src := NewTestcontainersSource(tcEnvRunner(args))

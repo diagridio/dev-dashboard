@@ -170,6 +170,17 @@ func TestConfigNeedsAppAddrHint(t *testing.T) {
 	assert.Equal(t, err.Error(), reason(err).Reason, "hint passes through to the row")
 }
 
+func TestConfigAppAddrHintReason(t *testing.T) {
+	r := NewConfigReader(http.DefaultClient, time.Minute)
+	hint := "port 8080 of app isn't published to the host"
+	for _, prefix := range []string{"", "DEVDASHBOARD_APP_0"} {
+		_, err := r.Get(context.Background(), discovery.Instance{AppID: "app", AppPort: 8080, AppAddrHint: hint, ContractPrefix: prefix})
+		require.ErrorIs(t, err, ErrConfigUnreachable, prefix)
+		assert.Contains(t, reason(err).Reason, hint, prefix)
+		assert.NotContains(t, err.Error(), "_APP_ADDR", "the scan's reason comes before the contract hint")
+	}
+}
+
 func TestConfigReaderCancelledCallerNotCached(t *testing.T) {
 	srv, hits := countingServer(t, `{"entities":["Deck"]}`)
 	r := NewConfigReader(srv.Client(), time.Minute)

@@ -122,13 +122,17 @@ func NewConfigReader(client *http.Client, failTTL time.Duration) *ConfigReader {
 
 // Get returns the app's config. gRPC apps yield ErrConfigUnsupported; any
 // other failure yields ErrConfigUnreachable. The config is read from
-// Instance.AppAddr; a contract app without one yields ErrConfigNeedsAppAddr
-// naming the variable to set.
+// Instance.AppAddr. Without one, the scan's AppAddrHint (an unpublished port)
+// is the reason; else a contract app yields ErrConfigNeedsAppAddr naming the
+// variable to set.
 func (r *ConfigReader) Get(ctx context.Context, in discovery.Instance) (AppConfig, error) {
 	if p := strings.ToLower(in.AppProtocol); p == "grpc" || p == "grpcs" {
 		return AppConfig{}, ErrConfigUnsupported
 	}
 	if in.AppAddr == "" {
+		if in.AppAddrHint != "" {
+			return AppConfig{}, fmt.Errorf("%w: %s", ErrConfigUnreachable, in.AppAddrHint)
+		}
 		if in.ContractPrefix != "" {
 			return AppConfig{}, fmt.Errorf("%w: set %s_APP_ADDR to host:port so the dashboard can read /dapr/config", ErrConfigNeedsAppAddr, in.ContractPrefix)
 		}

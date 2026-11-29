@@ -436,6 +436,40 @@ func TestActorStoreTestcontainersOwn(t *testing.T) {
 	require.Contains(t, ref.Hint, "other-daprd:/dapr-resources")
 }
 
+// TestActorStoreTestcontainersUnpublished: the app's own extracted store
+// points at a container port that isn't published, so the ref carries a hint
+// naming the port and container instead of dialling the in-network name.
+func TestActorStoreTestcontainersUnpublished(t *testing.T) {
+	_, tcFiles := tcFixture()
+	tcEnv := func() discovery.TestcontainersEnv {
+		return discovery.TestcontainersEnv{
+			Addrs: addrmap.NewTable([]addrmap.Container{
+				{ID: "d1", Name: "tc-daprd", Group: "sess-1", Aliases: []string{"daprd"}},
+				{ID: "r1", Name: "tc-redis", Group: "sess-1", Aliases: []string{"redis"}},
+			}),
+			ContainerSession: map[string]string{"tc-daprd": "sess-1", "tc-redis": "sess-1"},
+		}
+	}
+	in := discovery.Instance{
+		Source:        discovery.SourceTestcontainers,
+		Components:    stateComps("statestore"),
+		ResourcePaths: []string{"tc-daprd:/dapr-resources"},
+	}
+	for name, reg := range map[string]*ConnRegistry{"host": LoadRegistry(t.TempDir()), "container posture": nil} {
+		o := &recordingOpener{}
+		pool := newConnPool("default", &http.Client{}, nil, o.open, nil)
+		rc := newReconciler(context.Background(), nil, "default", t.TempDir(), "", &http.Client{}, reg, pool, nil, nil, tcEnv, tcFiles)
+		t.Cleanup(func() { _ = rc.Close() })
+
+		ref := rc.ActorStoreFor(in)
+		require.False(t, ref.OK, name)
+		require.Empty(t, ref.ID, name)
+		require.Equal(t, "statestore", ref.Name, name)
+		require.Contains(t, ref.Hint, "port 6379 of tc-redis isn't published", name)
+		require.Empty(t, o.opened, name)
+	}
+}
+
 func TestActorStoreContainerPostureResourcesPath(t *testing.T) {
 	resDir := t.TempDir()
 	comp := seedActorYAML(t, resDir, "statestore")
