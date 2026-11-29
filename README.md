@@ -163,6 +163,13 @@ Docker Compose scan), and the following are disabled: app lifecycle controls
 (start/stop/restart), the control-plane page, log tailing, self-update/update-check, and
 automatic browser opening.
 
+When the dashboard runs as a container in aspire mode, a state-store address on `localhost`,
+`127.0.0.1` or `::1` (as a host `daprd` loads it) is dialled at `host.docker.internal` on the same
+port, so the component the sidecars use works unchanged. On Linux, `host.docker.internal` needs
+mapping to the host gateway: the dashboard-aspire integration adds
+`--add-host host.docker.internal:host-gateway` itself; add that flag yourself only when you run
+the container another way (for example with `docker run`).
+
 **Try it:**
 
 ```bash
@@ -188,7 +195,8 @@ docker run --rm -p 8080:8080 \
 | `DEVDASHBOARD_APP_<i>_DAPR_HTTP` | yes | daprd HTTP base URL, reachable **from the dashboard container** (e.g. `http://myapp-dapr:3500`) |
 | `DEVDASHBOARD_APP_<i>_NAMESPACE` | no | per-app Dapr namespace; defaults to `DEVDASHBOARD_NAMESPACE`. Used for **app-scoped** workflow operations — fetching one instance's history, an app-filtered workflow list/stats, and force delete — so those honor the app's own namespace. The store-wide workflow list, stats, and app-id dropdown (all-apps scans) still use the global `DEVDASHBOARD_NAMESPACE` |
 | `DEVDASHBOARD_APP_<i>_LABEL` | no | display name; defaults to the app-id. Shown in the applications list and app detail header whenever it differs from the app-id |
-| `DEVDASHBOARD_APP_<i>_DAPR_GRPC` | no | daprd gRPC endpoint as `host:port`, reachable from the dashboard container. Only used by compose mode, to read workflows from the sidecar (Dapr 1.17+). Defaults to the host of `DAPR_HTTP` on port `50001` (e.g. `http://myapp-dapr:3500` becomes `myapp-dapr:50001`); set it when the sidecar runs with a non-default `-dapr-grpc-port` |
+| `DEVDASHBOARD_APP_<i>_DAPR_GRPC` | no | daprd gRPC endpoint as `host:port`, reachable from the dashboard container. Used to read workflows from the sidecar (compose mode, Dapr 1.17+) and to list actor reminders and timers for contract apps, in compose and aspire mode. Defaults to the host of `DAPR_HTTP` on port `50001` (e.g. `http://myapp-dapr:3500` becomes `myapp-dapr:50001`); set it when the sidecar runs with a non-default `-dapr-grpc-port` |
+| `DEVDASHBOARD_APP_<i>_APP_ADDR` | no | `host:port` where the dashboard reaches the app, for actor idle timeout and reentrancy; set by the dashboard-aspire integration |
 | `DEVDASHBOARD_APP_<i>_DAPR_GRPC_TLS` | no | `true` dials the sidecar's gRPC endpoint with TLS, verified against the system root certificates (for a sidecar behind a TLS proxy). Defaults to `true` when `DAPR_HTTP` is `https`, else `false`; a value that isn't a boolean fails at startup naming the variable |
 
 Validation is fail-fast at startup: a missing or non-numeric `DEVDASHBOARD_APP_COUNT`, any

@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- CI sets DAPR_DOTNET_SDK_VERSION to match the Dapr runtime it installs. -->
+    <DaprActorsVersion>$(DAPR_DOTNET_SDK_VERSION)</DaprActorsVersion>
+    <DaprActorsVersion Condition="'$(DaprActorsVersion)' == ''">1.18.4</DaprActorsVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Dapr.Actors.AspNetCore" Version="$(DaprActorsVersion)" />
+  </ItemGroup>
+</Project>

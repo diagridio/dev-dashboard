@@ -67,7 +67,7 @@ func NewRootCmd() *cobra.Command {
 				return err
 			}
 			notice := postureNotice(mode, posture, inCtr, os.Getenv)
-			return runServe(cmd.Context(), mode, posture, settings, basePath, noOpen, verbose, notice)
+			return runServe(cmd.Context(), mode, posture, aspireContainer(mode, inCtr), settings, basePath, noOpen, verbose, notice)
 		},
 	}
 	c.SetVersionTemplate(fmt.Sprintf("diagrid-dev-dashboard {{.Version}} (commit %s, built %s)\n", info.Commit, info.Date))
@@ -92,7 +92,7 @@ func Execute() error {
 	return NewRootCmd().ExecuteContext(ctx)
 }
 
-func runServe(ctx context.Context, mode Mode, containerPosture bool, settings serveSettings, basePath string, noOpen, verbose bool, postureNotice string) error {
+func runServe(ctx context.Context, mode Mode, containerPosture, aspireCtr bool, settings serveSettings, basePath string, noOpen, verbose bool, postureNotice string) error {
 	writeStartupLogo(os.Stdout)
 	logger := logging.New(verbose)
 	slog.SetDefault(logger)
@@ -145,11 +145,13 @@ func runServe(ctx context.Context, mode Mode, containerPosture bool, settings se
 		appsSvc       discovery.Service
 		lifeMgr       lifecycle.Manager
 		composeEnv    func() discovery.ComposeEnv
+		tcEnv         func() discovery.TestcontainersEnv
 		containerLogs func(context.Context, string) (<-chan string, error)
 		updateCheck   updatecheck.Service
 		caps          *server.Capabilities
 		appNS         map[string]string
 		extraRes      func() []resources.Resource
+		tcFiles       func() []discovery.ExtractedFile
 	)
 	switch {
 	case containerPosture:
@@ -178,7 +180,9 @@ func runServe(ctx context.Context, mode Mode, containerPosture bool, settings se
 		if src.Testcontainers {
 			tcSrc := discovery.NewTestcontainersSource(crtRunner)
 			scanners = append(scanners, tcSrc.Scanner())
+			tcEnv = tcSrc.Env
 			extraRes = tcExtraResources(tcSrc)
+			tcFiles = tcSrc.Files
 		}
 		if src.AspireContract {
 			as, err := discovery.NewContractScanner(os.Getenv, discovery.SourceAspire)
@@ -217,27 +221,30 @@ func runServe(ctx context.Context, mode Mode, containerPosture bool, settings se
 
 	telemetry := telemetryEnabled(os.Getenv)
 	opts, closers := assembleOptions(ctx, serveDeps{
-		NewsFeed:         newsFeed,
-		BasePath:         basePath,
-		StateStorePath:   settings.StateStore,
-		Namespace:        settings.Namespace,
-		Apps:             appsSvc,
-		Lifecycle:        lifeMgr,
-		ControlPlane:     controlplane.New(cpSourcesFor(mode)),
-		HomeDir:          home,
-		HTTPClient:       &http.Client{Timeout: 10 * time.Second},
-		ComposeEnv:       composeEnv,
-		ContainerLogs:    containerLogs,
-		TelemetryEnabled: telemetry,
-		UpdateCheck:      updateCheck,
-		AllowNonLoopback: containerPosture,
-		AllowedHosts:     settings.AllowedHosts,
-		ListenPort:       settings.Port,
-		Capabilities:     caps,
-		ResourcesPaths:   settings.ResourcesPaths,
-		QuietRegistry:    containerPosture,
-		AppNamespaces:    appNS,
-		ExtraResources:   extraRes,
+		NewsFeed:            newsFeed,
+		BasePath:            basePath,
+		StateStorePath:      settings.StateStore,
+		Namespace:           settings.Namespace,
+		Apps:                appsSvc,
+		Lifecycle:           lifeMgr,
+		ControlPlane:        controlplane.New(cpSourcesFor(mode)),
+		HomeDir:             home,
+		HTTPClient:          &http.Client{Timeout: 10 * time.Second},
+		ComposeEnv:          composeEnv,
+		TestcontainersEnv:   tcEnv,
+		ContainerLogs:       containerLogs,
+		TelemetryEnabled:    telemetry,
+		UpdateCheck:         updateCheck,
+		AllowNonLoopback:    containerPosture,
+		AllowedHosts:        settings.AllowedHosts,
+		ListenPort:          settings.Port,
+		Capabilities:        caps,
+		ResourcesPaths:      settings.ResourcesPaths,
+		QuietRegistry:       containerPosture,
+		AppNamespaces:       appNS,
+		ExtraResources:      extraRes,
+		TestcontainersFiles: tcFiles,
+		AspireContainer:     aspireCtr,
 	}, dist)
 	for _, close := range closers {
 		close := close

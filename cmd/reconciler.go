@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -53,8 +54,17 @@ type reconciler struct {
 	// composeEnv returns the compose endpoint/mount context (nil = no compose).
 	composeEnv func() discovery.ComposeEnv
 	// extraResPaths are appended to the reconciler's resource scan paths on every
-	// reconcile (aspire-mode DEVDASHBOARD_RESOURCES_PATH); nil in host mode.
+	// reconcile (DEVDASHBOARD_RESOURCES_PATH); nil when it isn't set. Actor
+	// store matching treats its components as an explicit choice.
 	extraResPaths []string
+	// tcEnv returns the Testcontainers address context and tcFiles the
+	// component files extracted from Testcontainers daprd containers (nil = no
+	// Testcontainers scanner). They feed actor store matching only.
+	tcEnv   func() discovery.TestcontainersEnv
+	tcFiles func() []discovery.ExtractedFile
+	// aspireContainer is set when the dashboard runs as a container in aspire
+	// mode: translate then rewrites loopback store hosts to host.docker.internal.
+	aspireContainer bool
 
 	reconciling atomic.Bool // single-flight guard for background reconciles
 
@@ -70,7 +80,9 @@ type reconciler struct {
 // process-lifetime base context: store-open contexts derive from it so that
 // shutdown (Ctrl-C) aborts in-flight dials instead of blocking on them.
 // composeEnv returns the compose endpoint/mount context; nil disables translation.
-func newReconciler(ctx context.Context, apps discovery.Service, namespace, homeDir, stateStorePath string, client *http.Client, registry *ConnRegistry, pool *connPool, composeEnv func() discovery.ComposeEnv, extraResPaths []string) *reconciler {
+// tc and tcFiles supply the Testcontainers address context and extracted
+// component files for actor store matching; nil when that scanner is off.
+func newReconciler(ctx context.Context, apps discovery.Service, namespace, homeDir, stateStorePath string, client *http.Client, registry *ConnRegistry, pool *connPool, composeEnv func() discovery.ComposeEnv, extraResPaths []string, tc func() discovery.TestcontainersEnv, tcFiles func() []discovery.ExtractedFile) *reconciler {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -85,6 +97,8 @@ func newReconciler(ctx context.Context, apps discovery.Service, namespace, homeD
 		pool:           pool,
 		composeEnv:     composeEnv,
 		extraResPaths:  extraResPaths,
+		tcEnv:          tc,
+		tcFiles:        tcFiles,
 		// The degraded entry has a nil store: every operation fails with
 		// ErrNoStore before any key/namespace resolution, so no appNS map.
 		degraded:    buildStoreEntry(nil, namespace, client, apps, nil),
@@ -98,8 +112,13 @@ func newReconciler(ctx context.Context, apps discovery.Service, namespace, homeD
 
 // translate rewrites a compose-project store's connection metadata to
 // host-reachable addresses. Non-compose stores (or no compose context) pass
-// through unchanged. Applied at connect/display time only — never persisted.
+// through unchanged. As an aspire container it instead rewrites loopback store
+// hosts to host.docker.internal, where the host's loopback-bound stores answer.
+// Applied at connect/display time only — never persisted.
 func (rc *reconciler) translate(c statestore.Component) statestore.Component {
+	if rc.aspireContainer {
+		return statestore.Translate(c, statestore.LoopbackHosts("host.docker.internal"), nil)
+	}
 	if rc.composeEnv == nil || c.Path == "" {
 		return c
 	}
@@ -110,11 +129,11 @@ func (rc *reconciler) translate(c statestore.Component) statestore.Component {
 	}
 	proj := env.Projects[projName]
 	hosts := func(host string, port int) (string, bool) {
-		hp, ok := proj.ServicePorts[host][port]
-		if !ok {
+		addr, err := env.Addrs.Resolve(projName, net.JoinHostPort(host, strconv.Itoa(port)))
+		if err != nil {
 			return "", false
 		}
-		return "localhost:" + strconv.Itoa(hp), true
+		return addr, true
 	}
 	paths := func(p string) (string, bool) {
 		return discovery.TranslateMountPath(proj.Mounts, p)
@@ -358,10 +377,16 @@ func underScanPath(compPath, scanPath string) bool {
 // use their inline metadata. ok=false means no registry entry with that id.
 func (rc *reconciler) componentFor(id string) (statestore.Component, bool) {
 	if rc.registry == nil {
-		// No registry (container posture): the only addressable stores are
-		// the elected ones Stores() lists, under the same auto-entry ids.
+		// No registry (container posture): the addressable stores are the
+		// elected ones Stores() lists, under the same auto-entry ids, plus the
+		// actor stores matched under DEVDASHBOARD_RESOURCES_PATH (never listed).
 		if active := rc.activeComponent(); active != nil && entryID(SourceAuto, normPath(active.Path)) == id {
 			return *active, true
+		}
+		for _, c := range rc.resourcesPathComponents() {
+			if entryID(SourceAuto, normPath(c.Path)) == id {
+				return c, true
+			}
 		}
 		return statestore.Component{}, false
 	}
@@ -369,6 +394,12 @@ func (rc *reconciler) componentFor(id string) (statestore.Component, bool) {
 		if e.ID == id {
 			comp, _ := rc.componentForEntry(e, nil)
 			return comp, true
+		}
+	}
+	// Actor stores matched under DEVDASHBOARD_RESOURCES_PATH (never listed).
+	for _, c := range rc.resourcesPathComponents() {
+		if entryID(SourceAuto, normPath(c.Path)) == id {
+			return c, true
 		}
 	}
 	return statestore.Component{}, false
@@ -565,6 +596,11 @@ func (rc *reconciler) resolveComponent(id string) (comp statestore.Component, de
 			return statestore.Component{}, true, true
 		}
 		comp = *active
+	} else if strings.HasPrefix(id, tcSource+"-") {
+		// An extracted Testcontainers actor store: translated through the
+		// Testcontainers address table, never the compose one.
+		c, ok := rc.tcComponentFor(id)
+		return c, false, ok
 	} else {
 		c, ok := rc.componentFor(id)
 		if !ok {

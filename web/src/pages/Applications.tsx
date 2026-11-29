@@ -178,7 +178,7 @@ function AppRow({ app, onOpen }: { app: AppSummary; onOpen: () => void }) {
   const containerPosture = caps.containerPosture === true
   const unreachableHint = containerPosture
     ? 'sidecar unreachable — the dashboard and this app must share a Docker network'
-    : 'publish the daprd HTTP port (e.g. 3500:3500) to enable health & metadata'
+    : app.sidecarHint || 'publish the daprd HTTP port (e.g. 3500:3500) to enable health & metadata'
   // An env-contract app with a healthy sidecar but no observable app signal
   // (no probeable port, no connected workflow worker): say so rather than let
   // "healthy" imply the app itself is up.

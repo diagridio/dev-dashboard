@@ -16,6 +16,10 @@ type appProcResolver interface {
 	CommandForPort(port int) (string, bool)
 	// PIDForPort returns the PID of the port's LISTEN process.
 	PIDForPort(port int) (int, bool)
+	// ParentPID returns the PID of pid's parent process.
+	ParentPID(pid int) (int, bool)
+	// CommandForPID returns the command line of process pid.
+	CommandForPID(pid int) (string, bool)
 }
 
 // isAspireProxy reports whether cmd is the .NET Aspire Developer Control Plane
@@ -50,6 +54,74 @@ func appRuntime(command string, appPort int, r appProcResolver) (runtime string,
 		return "dotnet", true
 	}
 	return rt, false
+}
+
+// daprdUnderDCP reports whether daprd's parent, or its grandparent, is the
+// Aspire DCP. The CommunityToolkit Dapr integration has DCP start the `dapr`
+// CLI, which starts daprd, so DCP is usually the grandparent; a plain
+// `dapr run` from a terminal has a shell there instead. This recognises Aspire
+// apps with a fixed port, which have no DCP proxy on the app port.
+func daprdUnderDCP(daprdPID int, r appProcResolver) bool {
+	if r == nil || daprdPID == 0 {
+		return false
+	}
+	parent, ok := r.ParentPID(daprdPID)
+	if !ok || parent == 0 {
+		return false
+	}
+	if cmd, ok := r.CommandForPID(parent); ok && isAspireProxy(cmd) {
+		return true
+	}
+	grandparent, ok := r.ParentPID(parent)
+	if !ok || grandparent == 0 {
+		return false
+	}
+	cmd, ok := r.CommandForPID(grandparent)
+	return ok && isAspireProxy(cmd)
+}
+
+// dcpKey identifies one daprd process for its lifetime: the start time stops a
+// reused PID from inheriting the previous process's classification.
+type dcpKey struct {
+	pid   int
+	start time.Time
+}
+
+// daprdUnderDCPCached memoises daprdUnderDCP per daprd process. A process's
+// ancestry does not change while it runs, and each lookup can fork `ps`. It
+// does not cache when the start time is unknown (a reused PID could not be
+// told apart).
+func (s *service) daprdUnderDCPCached(pid int) bool {
+	start, ok := s.procStartTime(pid)
+	if !ok {
+		return daprdUnderDCP(pid, s.appProc)
+	}
+	k := dcpKey{pid, start}
+	s.dcpMu.Lock()
+	v, hit := s.dcpCache[k]
+	s.dcpMu.Unlock()
+	if hit {
+		return v
+	}
+	v = daprdUnderDCP(pid, s.appProc)
+	s.dcpMu.Lock()
+	if s.dcpCache == nil {
+		s.dcpCache = map[dcpKey]bool{}
+	}
+	s.dcpCache[k] = v
+	s.dcpMu.Unlock()
+	return v
+}
+
+// pruneDCPCache drops entries for daprd PIDs that were not in the latest scan.
+func (s *service) pruneDCPCache(seen map[int]bool) {
+	s.dcpMu.Lock()
+	defer s.dcpMu.Unlock()
+	for k := range s.dcpCache {
+		if !seen[k.pid] {
+			delete(s.dcpCache, k)
+		}
+	}
 }
 
 // gopsutilResolver is the default appProcResolver, backed by gopsutil.
@@ -91,6 +163,30 @@ func (gopsutilResolver) PIDForPort(port int) (int, bool) {
 		}
 	}
 	return 0, false
+}
+
+func (gopsutilResolver) ParentPID(pid int) (int, bool) {
+	p, err := gproc.NewProcess(int32(pid))
+	if err != nil {
+		return 0, false
+	}
+	pp, err := p.Ppid()
+	if err != nil || pp == 0 {
+		return 0, false
+	}
+	return int(pp), true
+}
+
+func (gopsutilResolver) CommandForPID(pid int) (string, bool) {
+	p, err := gproc.NewProcess(int32(pid))
+	if err != nil {
+		return "", false
+	}
+	cmd, err := p.Cmdline()
+	if err != nil || cmd == "" {
+		return "", false
+	}
+	return cmd, true
 }
 
 // gopsutilProcStart resolves a process's start time from its PID.

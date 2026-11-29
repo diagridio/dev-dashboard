@@ -72,6 +72,15 @@ func containerPosture(mode Mode, getenv func(string) string, inContainer bool) b
 	return false
 }
 
+// aspireContainer reports whether the dashboard runs as a container under
+// aspire mode (the dashboard-aspire integration's container launch mode, or a
+// hand-written docker run). Its loopback is then the container's own, so the
+// reconciler reaches store addresses on localhost through host.docker.internal.
+// An aspire dashboard run as a host executable shares the host's loopback.
+func aspireContainer(mode Mode, inContainer bool) bool {
+	return mode == ModeAspire && inContainer
+}
+
 // inContainer reports whether this process runs inside a container: the
 // dashboard image sets DEVDASHBOARD_IN_CONTAINER=true (also a manual override
 // for runtimes that leave no marker), Docker creates /.dockerenv and Podman

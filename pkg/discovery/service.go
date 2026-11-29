@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"sort"
+	"strconv"
 	"sync"
 	"time"
 )
@@ -38,9 +40,15 @@ type ScanResult struct {
 	Created       time.Time
 	RunTemplate   string
 	ResourcePaths []string
-	ConfigPath    string
-	Command       string
-	AppProtocol   string
+	// DaprdResourcePaths are the resources paths a standalone daprd loads,
+	// read from its own command line (--resources-path / --components-path,
+	// else daprd's default ~/.dapr/components). Set only when the Dapr CLI
+	// reports no ResourcePaths. Used for actor store matching only, never for
+	// the store election or the State page.
+	DaprdResourcePaths []string
+	ConfigPath         string
+	Command            string
+	AppProtocol        string
 
 	// Source is SourceStandalone (process table) or SourceCompose (containers).
 	Source             string
@@ -57,6 +65,20 @@ type ScanResult struct {
 	// SidecarReachable is false only for compose sidecars whose HTTP port is
 	// not published to the host (metadata/health enrichment impossible).
 	SidecarReachable bool
+	// SidecarHint says why the sidecar isn't reachable, naming the port and
+	// service to publish ("" when reachable or not a compose sidecar).
+	SidecarHint string
+	// AppAddr is host:port where the dashboard reaches the app's port
+	// ("" = unknown).
+	AppAddr string
+	// AppAddrHint says why AppAddr is unknown, e.g. "port 8080 of app isn't
+	// published" ("" when known or there is nothing to name).
+	AppAddrHint string
+	// ContractPrefix is "DEVDASHBOARD_APP_<i>" for contract apps, "" otherwise.
+	ContractPrefix string
+	// DaprGRPCDerived is true when DaprGRPCAddr was guessed from the HTTP base
+	// URL (default port 50001) because the contract set no _DAPR_GRPC.
+	DaprGRPCDerived bool
 
 	// DaprHTTPBaseURL, when set (contract source: aspire or compose), replaces
 	// http://127.0.0.1:<HTTPPort> as the daprd HTTP endpoint for health,
@@ -118,6 +140,10 @@ type service struct {
 	portOpen   func(port int) bool
 	// addrOpen probes host:port reachability (contract apps, in-network).
 	addrOpen func(addr string) bool
+
+	// dcpCache memoises daprdUnderDCP per daprd process (see appproc.go).
+	dcpMu    sync.Mutex
+	dcpCache map[dcpKey]bool
 }
 
 func New(scan Scanner, client *http.Client) Service {
@@ -163,6 +189,11 @@ func (s *service) List(ctx context.Context) ([]Instance, error) {
 		}(i, r)
 	}
 	wg.Wait()
+	seen := make(map[int]bool, len(results))
+	for _, r := range results {
+		seen[r.DaprdPID] = true
+	}
+	s.pruneDCPCache(seen)
 	sort.SliceStable(out, func(a, b int) bool {
 		if out[a].AppID != out[b].AppID {
 			return out[a].AppID < out[b].AppID
@@ -200,15 +231,15 @@ func (s *service) enrich(ctx context.Context, r ScanResult) Instance {
 	in := Instance{
 		AppID: r.AppID, InstanceKey: r.Key(), HTTPPort: r.HTTPPort, GRPCPort: r.GRPCPort, AppPort: r.AppPort,
 		DaprdPID: r.DaprdPID, CLIPID: r.CLIPID, RunTemplate: r.RunTemplate,
-		ResourcePaths: r.ResourcePaths, ConfigPath: r.ConfigPath, Command: r.Command,
+		ResourcePaths: r.ResourcePaths, DaprdResourcePaths: r.DaprdResourcePaths, ConfigPath: r.ConfigPath, Command: r.Command,
 		AppProtocol: r.AppProtocol,
 		Age:         humanAge(r.Created),
 		Runtime:     InferRuntime(r.Command), Health: HealthUnknown,
 		Source: r.Source, ComposeProject: r.ComposeProject, ComposeService: r.ComposeService,
 		DaprdContainerID: r.DaprdContainerID, DaprdContainerName: r.DaprdContainerName,
 		AppContainerID: r.AppContainerID, AppContainerName: r.AppContainerName,
-		SidecarReachable: r.SidecarReachable,
-		AppStatus:        r.AppStatus, DaprdStatus: r.DaprdStatus,
+		SidecarReachable: r.SidecarReachable, SidecarHint: r.SidecarHint, AppAddr: r.AppAddr, AppAddrHint: r.AppAddrHint, ContractPrefix: r.ContractPrefix, DaprGRPCDerived: r.DaprGRPCDerived,
+		AppStatus: r.AppStatus, DaprdStatus: r.DaprdStatus,
 		DaprHTTPBaseURL: r.DaprHTTPBaseURL, DaprGRPCAddr: r.DaprGRPCAddr, DaprGRPCTLS: r.DaprGRPCTLS, Namespace: r.Namespace, Label: r.Label,
 		TestcontainersSession: r.TestcontainersSession,
 	}
@@ -229,6 +260,9 @@ func (s *service) enrich(ctx context.Context, r ScanResult) Instance {
 	}
 	if in.Source == SourceAspire {
 		in.IsAspire = true
+	}
+	if in.Source == SourceStandalone && in.AppAddr == "" && in.AppPort > 0 {
+		in.AppAddr = net.JoinHostPort("127.0.0.1", strconv.Itoa(in.AppPort))
 	}
 	if in.Source == SourceStandalone {
 		in.DaprdStatus = StatusRunning // the process scan saw daprd alive
@@ -290,6 +324,7 @@ func (s *service) enrich(ctx context.Context, r ScanResult) Instance {
 	}
 	in.MetadataOK = true
 	in.RuntimeVersion = md.RuntimeVersion
+	in.MetadataAppID = md.ID
 	in.AppPID = md.AppPID
 	in.Actors = md.Actors
 	in.Subscriptions = md.Subscriptions
@@ -339,6 +374,11 @@ func (s *service) enrich(ctx context.Context, r ScanResult) Instance {
 				in.AppPort = md.AppPort
 			}
 			in.AppStatus = s.contractAppStatus(r.DaprHTTPBaseURL, md)
+			// A contract _APP_ADDR (copied from the scan) always wins; else
+			// derive the in-network address from the sidecar's app channel.
+			if in.AppAddr == "" {
+				in.AppAddr = contractAppProbeAddr(r.DaprHTTPBaseURL, md.AppChannelAddress, md.AppPort)
+			}
 		}
 		return in
 	}
@@ -393,6 +433,9 @@ func (s *service) enrich(ctx context.Context, r ScanResult) Instance {
 		in.Command = md.AppCommand
 	}
 	in.Runtime, in.IsAspire = appRuntime(in.Command, in.AppPort, s.appProc)
+	if !in.IsAspire && in.Source == SourceStandalone && s.daprdUnderDCPCached(in.DaprdPID) {
+		in.IsAspire = true
+	}
 	// Orphan: nothing supervises this daprd and its app is gone. Aspire is
 	// excluded — its daprd legitimately lacks CLI metadata.
 	in.SidecarOrphaned = !in.IsAspire && in.CLIPID == 0 && in.AppStatus == StatusStopped

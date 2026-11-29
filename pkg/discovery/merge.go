@@ -1,6 +1,10 @@
 package discovery
 
-import "errors"
+import (
+	"errors"
+	"net"
+	"strconv"
+)
 
 // Merge combines scanners into one. A failing scanner is logged and skipped so
 // one source (e.g. docker being absent) never hides the others; the merged
@@ -33,7 +37,9 @@ func Merge(scanners ...Scanner) Scanner {
 
 // dedupAspireWins drops non-aspire results whose Key() collides with an
 // aspire result's Key(), keeping the aspire entry (it carries
-// DaprHTTPBaseURL). Order is preserved otherwise.
+// DaprHTTPBaseURL). When the kept aspire entry's gRPC address was only derived
+// and a dropped standalone result knows the real daprd gRPC port, that port
+// replaces the guess. Order is preserved otherwise.
 func dedupAspireWins(results []ScanResult) []ScanResult {
 	aspireKeys := make(map[string]bool)
 	for _, r := range results {
@@ -44,10 +50,23 @@ func dedupAspireWins(results []ScanResult) []ScanResult {
 	if len(aspireKeys) == 0 {
 		return results
 	}
+	// Real gRPC ports of the standalone results about to be dropped.
+	standaloneGRPC := make(map[string]int)
+	for _, r := range results {
+		if r.Source != SourceAspire && aspireKeys[r.Key()] && r.GRPCPort > 0 {
+			standaloneGRPC[r.Key()] = r.GRPCPort
+		}
+	}
 	out := make([]ScanResult, 0, len(results))
 	for _, r := range results {
 		if r.Source != SourceAspire && aspireKeys[r.Key()] {
 			continue
+		}
+		if r.Source == SourceAspire && r.DaprGRPCDerived {
+			if port, ok := standaloneGRPC[r.Key()]; ok {
+				r.DaprGRPCAddr = net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
+				r.DaprGRPCDerived = false
+			}
 		}
 		out = append(out, r)
 	}

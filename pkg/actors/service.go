@@ -74,6 +74,14 @@ type ActorDetail struct {
 	StoreID              string       `json:"storeId,omitempty"`
 }
 
+// StoreRef says which store holds an app's actor state.
+type StoreRef struct {
+	ID   string // id StateFor accepts; "" when not usable
+	Name string // component name the sidecar loaded ("" if none)
+	OK   bool
+	Hint string // shown when !OK: which component, where the dashboard looked, the setting to use
+}
+
 // Service composes discovery, app config, sidecar gRPC/HTTP and state reads
 // into the Actors API.
 type Service struct {
@@ -81,14 +89,14 @@ type Service struct {
 	conns    ConnProvider
 	cfg      *ConfigReader
 	stateFor func(storeID string) (state.Service, bool)
-	resolve  func(discovery.Instance) (storeID, componentName string, ok bool)
+	resolve  func(discovery.Instance) StoreRef
 	client   *http.Client
 }
 
 // NewService returns an actors service. stateFor opens a store by registry
 // ID; resolve answers which store holds an app's actor state; client carries
 // invoke and reminder-delete calls (the caller owns its timeout).
-func NewService(apps discovery.Service, conns ConnProvider, cfg *ConfigReader, stateFor func(storeID string) (state.Service, bool), resolve func(discovery.Instance) (string, string, bool), client *http.Client) *Service {
+func NewService(apps discovery.Service, conns ConnProvider, cfg *ConfigReader, stateFor func(storeID string) (state.Service, bool), resolve func(discovery.Instance) StoreRef, client *http.Client) *Service {
 	return &Service{apps: apps, conns: conns, cfg: cfg, stateFor: stateFor, resolve: resolve, client: client}
 }
 
@@ -116,6 +124,16 @@ func reason(err error) *Unavailable {
 	return &Unavailable{Reason: err.Error()}
 }
 
+// reasonFor is reason for a failed sidecar gRPC call on in. When the dashboard
+// only guessed the gRPC address, an unreachable sidecar names the variable to set.
+func reasonFor(in discovery.Instance, err error) *Unavailable {
+	u := reason(err)
+	if in.DaprGRPCDerived && in.ContractPrefix != "" && u.Reason == ErrSidecarUnreachable.Error() {
+		u.Reason = fmt.Sprintf("%s: the dashboard guessed the sidecar gRPC address %s; set %s_DAPR_GRPC to host:port", u.Reason, in.GRPCAddr(), in.ContractPrefix)
+	}
+	return u
+}
+
 func applyConfig(row *TypeRow, cfg AppConfig, err error) {
 	if err != nil {
 		row.ConfigUnavailable = reason(err)
@@ -125,12 +143,12 @@ func applyConfig(row *TypeRow, cfg AppConfig, err error) {
 	row.Config = &tc
 }
 
-func applyReminders(row *TypeRow, rems []Scheduled, err error) {
+func applyReminders(row *TypeRow, in discovery.Instance, rems []Scheduled, err error) {
 	if row.Internal {
 		return
 	}
 	if err != nil {
-		row.RemindersUnavailable = reason(err)
+		row.RemindersUnavailable = reasonFor(in, err)
 		return
 	}
 	n := len(rems)
@@ -192,7 +210,7 @@ func (s *Service) List(ctx context.Context, appID string) ([]TypeRow, error) {
 		for j, a := range in.Actors {
 			row := newRow(in, a.Type, a.Count)
 			applyConfig(&row, cfgs[i].cfg, cfgs[i].err)
-			applyReminders(&row, rems[i][j].rems, rems[i][j].err)
+			applyReminders(&row, in, rems[i][j].rems, rems[i][j].err)
 			rows = append(rows, row)
 		}
 	}
@@ -207,25 +225,27 @@ func (s *Service) List(ctx context.Context, appID string) ([]TypeRow, error) {
 
 // openStore resolves and opens the instance's actor state store.
 func (s *Service) openStore(in discovery.Instance) (state.Service, string, *Unavailable) {
-	var id, name string
-	var ok bool
+	var ref StoreRef
 	if s.resolve != nil {
-		id, name, ok = s.resolve(in)
+		ref = s.resolve(in)
 	}
 	notConnected := func() *Unavailable {
-		if name != "" {
-			return &Unavailable{Reason: fmt.Sprintf("This app's actor state store (%s) isn't connected", name)}
+		if ref.Hint != "" {
+			return &Unavailable{Reason: ref.Hint}
+		}
+		if ref.Name != "" {
+			return &Unavailable{Reason: fmt.Sprintf("This app's actor state store (%s) isn't connected", ref.Name)}
 		}
 		return &Unavailable{Reason: "No state store found for this app"}
 	}
-	if !ok || s.stateFor == nil {
+	if !ref.OK || s.stateFor == nil {
 		return nil, "", notConnected()
 	}
-	svc, ok := s.stateFor(id)
+	svc, ok := s.stateFor(ref.ID)
 	if !ok {
 		return nil, "", notConnected()
 	}
-	return svc, id, nil
+	return svc, ref.ID, nil
 }
 
 // scanState pages through the app's keys matching search, stopping once
@@ -294,7 +314,7 @@ func (s *Service) Type(ctx context.Context, key, actorType string) (TypeDetail, 
 			return
 		}
 		var err error
-		items, truncated, err = scanState(ctx, svc, in.AppID, actorType+"||")
+		items, truncated, err = scanState(ctx, svc, in.StateAppID(), actorType+"||")
 		if err != nil {
 			stateErr = &Unavailable{Reason: err.Error()}
 		}
@@ -309,7 +329,7 @@ func (s *Service) Type(ctx context.Context, key, actorType string) (TypeDetail, 
 	wg.Wait()
 
 	applyConfig(&d.TypeRow, cfg, cfgErr)
-	applyReminders(&d.TypeRow, rems, remErr)
+	applyReminders(&d.TypeRow, in, rems, remErr)
 	d.StateUnavailable = stateErr
 	d.Truncated = truncated
 	d.IDs = MergeIDs(IDsFromState(items, actorType), rems)
@@ -337,7 +357,7 @@ func (s *Service) Actor(ctx context.Context, key, actorType, actorID string) (Ac
 			return
 		}
 		d.StoreID = id
-		items, truncated, err := scanState(ctx, svc, in.AppID, actorType+"||"+actorID+"||")
+		items, truncated, err := scanState(ctx, svc, in.StateAppID(), actorType+"||"+actorID+"||")
 		if err != nil {
 			d.StateUnavailable = &Unavailable{Reason: err.Error()}
 			return
@@ -351,7 +371,7 @@ func (s *Service) Actor(ctx context.Context, key, actorType, actorID string) (Ac
 			defer wg.Done()
 			r, err := ListReminders(ctx, s.conns, in, actorType, &actorID)
 			if err != nil {
-				d.RemindersUnavailable = reason(err)
+				d.RemindersUnavailable = reasonFor(in, err)
 				return
 			}
 			d.Reminders = r
@@ -360,7 +380,7 @@ func (s *Service) Actor(ctx context.Context, key, actorType, actorID string) (Ac
 			defer wg.Done()
 			t, err := ListTimers(ctx, s.conns, in, actorType, actorID)
 			if err != nil {
-				d.TimersUnavailable = reason(err)
+				d.TimersUnavailable = reasonFor(in, err)
 				return
 			}
 			d.Timers = t

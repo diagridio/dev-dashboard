@@ -19,6 +19,8 @@ import (
 	runtimev1pb "github.com/dapr/dapr/pkg/proto/runtime/v1"
 	"github.com/diagridio/dev-dashboard/pkg/discovery"
 	"github.com/diagridio/dev-dashboard/pkg/state"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 // svcSched is a gRPC sidecar fake with configurable reminders (per type).
@@ -130,7 +132,7 @@ func configApp(t *testing.T, body string) int {
 	return p
 }
 
-func newTestService(t *testing.T, sched *svcSched, store *fakeStore, resolved func(discovery.Instance) (string, string, bool), mk func(base discovery.Instance) []discovery.Instance) *Service {
+func newTestService(t *testing.T, sched *svcSched, store *fakeStore, resolved func(discovery.Instance) StoreRef, mk func(base discovery.Instance) []discovery.Instance) *Service {
 	t.Helper()
 	base, conns := startSched(t, sched)
 	apps := &svcApps{instances: mk(base)}
@@ -141,7 +143,7 @@ func newTestService(t *testing.T, sched *svcSched, store *fakeStore, resolved fu
 		return store, true
 	}
 	if resolved == nil {
-		resolved = func(discovery.Instance) (string, string, bool) { return "store-1", "statestore", true }
+		resolved = func(discovery.Instance) StoreRef { return StoreRef{ID: "store-1", Name: "statestore", OK: true} }
 	}
 	return NewService(apps, conns, NewConfigReader(http.DefaultClient, time.Minute), stateFor, resolved, http.DefaultClient)
 }
@@ -159,7 +161,7 @@ func TestActorsListIncludesConfigAndReminders(t *testing.T) {
 	port := configApp(t, `{"entities":["Deck"],"actorIdleTimeout":"5m"}`)
 	sched := &svcSched{reminders: map[string][]string{"Deck": {"d1", "d2"}}}
 	svc := newTestService(t, sched, nil, nil, func(b discovery.Instance) []discovery.Instance {
-		b.InstanceKey, b.AppPort = "orders-1", port
+		b.InstanceKey, b.AppPort, b.AppAddr = "orders-1", port, fmt.Sprintf("127.0.0.1:%d", port)
 		b.Placement, b.ActorRuntimeStatus, b.ActorHostReady = "placement: connected", "RUNNING", true
 		b.Actors = []discovery.ActorType{{Type: "Deck", Count: 3}}
 		other := discovery.Instance{AppID: "other", InstanceKey: "other", Actors: []discovery.ActorType{{Type: "Cart"}}}
@@ -263,7 +265,7 @@ func TestActorTypeMergesIDs(t *testing.T) {
 
 func TestActorTypeNoStore(t *testing.T) {
 	sched := &svcSched{reminders: map[string][]string{"Deck": {"d3"}}}
-	resolve := func(discovery.Instance) (string, string, bool) { return "", "statestore", false }
+	resolve := func(discovery.Instance) StoreRef { return StoreRef{Name: "statestore"} }
 	svc := newTestService(t, sched, &fakeStore{}, resolve, func(b discovery.Instance) []discovery.Instance {
 		b.Actors = []discovery.ActorType{{Type: "Deck", Count: 1}}
 		return []discovery.Instance{b}
@@ -303,7 +305,7 @@ func TestActorTypeTruncated(t *testing.T) {
 
 func TestActorDetailSectionsIndependent(t *testing.T) {
 	sched := &svcSched{reminders: map[string][]string{"Deck": {"d1", "d2"}}}
-	resolve := func(discovery.Instance) (string, string, bool) { return "", "", false }
+	resolve := func(discovery.Instance) StoreRef { return StoreRef{} }
 	svc := newTestService(t, sched, nil, resolve, func(b discovery.Instance) []discovery.Instance {
 		b.RuntimeVersion = "1.18.0"
 		b.Actors = []discovery.ActorType{{Type: "Deck", Count: 1}}
@@ -402,5 +404,95 @@ func TestActorDetailStateTruncated(t *testing.T) {
 	}
 	if d.StateTruncated || !strings.Contains(mustJSON(t, d), `"stateTruncated":false`) {
 		t.Fatalf("want stateTruncated false: %s", mustJSON(t, d))
+	}
+}
+
+func TestOpenStoreShowsHint(t *testing.T) {
+	sched := &svcSched{}
+	resolve := func(discovery.Instance) StoreRef { return StoreRef{Name: "statestore", Hint: "x"} }
+	svc := newTestService(t, sched, &fakeStore{}, resolve, func(b discovery.Instance) []discovery.Instance {
+		b.Actors = []discovery.ActorType{{Type: "Deck", Count: 1}}
+		return []discovery.Instance{b}
+	})
+	d, err := svc.Type(context.Background(), "orders", "Deck")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.StateUnavailable == nil || !strings.Contains(d.StateUnavailable.Reason, "x") {
+		t.Fatalf("state reason: %+v", d.StateUnavailable)
+	}
+}
+
+func TestRemindersHintNamesGRPCVar(t *testing.T) {
+	derived := discovery.Instance{DaprGRPCDerived: true, ContractPrefix: "DEVDASHBOARD_APP_0", DaprGRPCAddr: "127.0.0.1:50001"}
+	plain := discovery.Instance{DaprGRPCAddr: "127.0.0.1:50001"}
+	unavailable := status.Error(codes.Unavailable, "connection refused")
+
+	var row TypeRow
+	applyReminders(&row, derived, nil, unavailable)
+	if row.RemindersUnavailable == nil || !strings.Contains(row.RemindersUnavailable.Reason, "DEVDASHBOARD_APP_0_DAPR_GRPC") {
+		t.Fatalf("derived: %+v", row.RemindersUnavailable)
+	}
+
+	row = TypeRow{}
+	applyReminders(&row, plain, nil, unavailable)
+	if row.RemindersUnavailable == nil || row.RemindersUnavailable.Reason != ErrSidecarUnreachable.Error() {
+		t.Fatalf("plain: %+v", row.RemindersUnavailable)
+	}
+
+	// Timers path: an unreachable sidecar with a derived address.
+	for _, tc := range []struct {
+		name    string
+		derived bool
+		want    string
+	}{
+		{"derived", true, "DEVDASHBOARD_APP_0_DAPR_GRPC"},
+		{"explicit", false, ""},
+	} {
+		svc := newTestService(t, &svcSched{}, nil, nil, func(b discovery.Instance) []discovery.Instance {
+			b.RuntimeVersion = "1.19.1"
+			b.SidecarReachable = false
+			b.DaprGRPCAddr = "127.0.0.1:50001"
+			b.DaprGRPCDerived = tc.derived
+			b.ContractPrefix = "DEVDASHBOARD_APP_0"
+			b.Actors = []discovery.ActorType{{Type: "Deck", Count: 1}}
+			return []discovery.Instance{b}
+		})
+		d, err := svc.Actor(context.Background(), "orders", "Deck", "d1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d.TimersUnavailable == nil {
+			t.Fatalf("%s: timers available", tc.name)
+		}
+		if tc.want != "" && !strings.Contains(d.TimersUnavailable.Reason, tc.want) {
+			t.Errorf("%s: timers reason %q", tc.name, d.TimersUnavailable.Reason)
+		}
+		if tc.want == "" && d.TimersUnavailable.Reason != ErrSidecarUnreachable.Error() {
+			t.Errorf("%s: timers reason %q", tc.name, d.TimersUnavailable.Reason)
+		}
+	}
+}
+
+func TestStateKeysUseMetadataAppID(t *testing.T) {
+	store := &fakeStore{items: []state.Item{{LogicalKey: "Deck||d1||cards"}}}
+	svc := newTestService(t, &svcSched{}, store, nil, func(b discovery.Instance) []discovery.Instance {
+		b.AppID, b.InstanceKey, b.MetadataAppID = "orders", "orders", "orderservice"
+		b.Actors = []discovery.ActorType{{Type: "Deck", Count: 1}}
+		return []discovery.Instance{b}
+	})
+	if _, err := svc.Type(context.Background(), "orders", "Deck"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Actor(context.Background(), "orders", "Deck", "d1"); err != nil {
+		t.Fatal(err)
+	}
+	if len(store.queries) != 2 {
+		t.Fatalf("queries: %+v", store.queries)
+	}
+	for _, q := range store.queries {
+		if q.AppID != "orderservice" {
+			t.Fatalf("state service asked for %q, want orderservice", q.AppID)
+		}
 	}
 }

@@ -23,6 +23,9 @@ var (
 	ErrConfigUnsupported = errors.New("gRPC app: no /dapr/config")
 	// ErrConfigUnreachable means the app's /dapr/config did not answer with valid config.
 	ErrConfigUnreachable = errors.New("app config not reachable")
+	// ErrConfigNeedsAppAddr means a contract app has no known app address; the
+	// per-call error names the variable to set.
+	ErrConfigNeedsAppAddr = errors.New("app address unknown")
 )
 
 const configRequestTimeout = time.Second
@@ -118,13 +121,21 @@ func NewConfigReader(client *http.Client, failTTL time.Duration) *ConfigReader {
 }
 
 // Get returns the app's config. gRPC apps yield ErrConfigUnsupported; any
-// other failure yields ErrConfigUnreachable. Compose apps are not read: their
-// AppPort is the in-container port, so 127.0.0.1:<AppPort> could be another app.
+// other failure yields ErrConfigUnreachable. The config is read from
+// Instance.AppAddr. Without one, the scan's AppAddrHint (an unpublished port)
+// is the reason; else a contract app yields ErrConfigNeedsAppAddr naming the
+// variable to set.
 func (r *ConfigReader) Get(ctx context.Context, in discovery.Instance) (AppConfig, error) {
 	if p := strings.ToLower(in.AppProtocol); p == "grpc" || p == "grpcs" {
 		return AppConfig{}, ErrConfigUnsupported
 	}
-	if in.AppPort <= 0 || in.Source == discovery.SourceCompose {
+	if in.AppAddr == "" {
+		if in.AppAddrHint != "" {
+			return AppConfig{}, fmt.Errorf("%w: %s", ErrConfigUnreachable, in.AppAddrHint)
+		}
+		if in.ContractPrefix != "" {
+			return AppConfig{}, fmt.Errorf("%w: set %s_APP_ADDR to host:port so the dashboard can read /dapr/config", ErrConfigNeedsAppAddr, in.ContractPrefix)
+		}
 		return AppConfig{}, ErrConfigUnreachable
 	}
 
@@ -145,7 +156,7 @@ func (r *ConfigReader) Get(ctx context.Context, in discovery.Instance) (AppConfi
 		return e.cfg, nil
 	}
 
-	cfg, err := r.fetch(ctx, in.AppPort)
+	cfg, err := r.fetch(ctx, in.AppAddr)
 	if err != nil && ctx.Err() != nil {
 		// The caller went away; that says nothing about the app.
 		return AppConfig{}, ErrConfigUnreachable
@@ -170,10 +181,10 @@ func (r *ConfigReader) Get(ctx context.Context, in discovery.Instance) (AppConfi
 	return cfg, nil
 }
 
-func (r *ConfigReader) fetch(ctx context.Context, port int) (AppConfig, error) {
+func (r *ConfigReader) fetch(ctx context.Context, addr string) (AppConfig, error) {
 	ctx, cancel := context.WithTimeout(ctx, configRequestTimeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("http://127.0.0.1:%d/dapr/config", port), nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+addr+"/dapr/config", nil)
 	if err != nil {
 		return AppConfig{}, err
 	}
