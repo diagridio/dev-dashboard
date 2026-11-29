@@ -443,7 +443,8 @@ scrollbars.
   flags retries.
 - Waiting on (workflow detail meta grid): `.waitchip` link chips, each with a
   `--run-fg` dot, wrapped in `.waitchips`; `.waitchip.dim` fades them while the
-  instance is suspended.
+  instance is suspended. Chips wrap (never clip) on narrow screens so a child
+  instance ID stays fully readable.
 
 **Control Plane cards** — `.cp-*`: structural classes for labelled fields in a
 service card: `.cp-card` (padding), `.cp-field` (stack), `.cp-label` (the
