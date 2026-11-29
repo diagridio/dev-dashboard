@@ -8,7 +8,7 @@ import type { WorkflowStatus } from '../types/workflow'
 const MAX_CHIPS = 4
 
 const EMPTY_MESSAGE =
-  "Nothing scheduled. Apps on an SDK older than Dapr 1.18 don't record which external event a workflow waits for."
+  "Nothing open in the history. Some SDKs don't record an external-event wait that has no timeout: SDKs older than Dapr 1.18, the JS SDK, and .NET's WaitForExternalEventAsync without a timeout."
 
 /** `<prefix><whole seconds, rounded up>` until `fireAt`, or `due` once that moment has passed. */
 function countdown(prefix: string, fireAt: string | undefined, now: number): string {
