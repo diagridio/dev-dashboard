@@ -329,6 +329,9 @@ func assertAspireWorkflows(t *testing.T, base string, daprHTTPPort int, withComp
 		dumpDiag("workflow instance never appeared")
 		t.Fatal("workflow instance e2e-order-1 never appeared within 90s")
 	}
+	// The .NET SDK's indefinite external-event wait: its timer origin and
+	// the event that ended it.
+	requireApprovalWait(t, base, "orderservice", 90*time.Second)
 
 	// Negative: controlplane and per-app logs are gated off in aspire mode.
 	_, status := getJSON(t, base, "/api/controlplane/")
