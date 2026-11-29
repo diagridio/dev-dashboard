@@ -39,8 +39,9 @@ func actorFlag(md map[string]string) bool {
 //
 // The app's own components win: a store whose component sits under the app's
 // resource paths, including components extracted from its Testcontainers
-// daprd container. A store set explicitly (a manual connection, or the
-// --statestore / DEVDASHBOARD_STATESTORE_FILE component) comes next. A
+// daprd container. A store set explicitly (a manual connection, the
+// --statestore / DEVDASHBOARD_STATESTORE_FILE component, or a component under
+// DEVDASHBOARD_RESOURCES_PATH) comes next. A
 // same-named store from anywhere else is never used: reading it could show
 // another store's data with no warning, so the ref carries a Hint instead.
 //
@@ -96,6 +97,16 @@ func (rc *reconciler) ActorStoreFor(in discovery.Instance) actors.StoreRef {
 			}
 			if e.Name == notOwnName {
 				notOwnPaths = append(notOwnPaths, comp.Path)
+			}
+		}
+	}
+	if explicit == nil {
+		// Components under DEVDASHBOARD_RESOURCES_PATH that aren't registry
+		// entries are explicit too.
+		for _, c := range rc.resourcesPathComponents() {
+			if loaded[c.Name] && actorFlag(c.Metadata) {
+				explicit = &actors.StoreRef{ID: entryID(SourceAuto, normPath(c.Path)), Name: c.Name, OK: true}
+				break
 			}
 		}
 	}
@@ -180,9 +191,12 @@ func firstName(loaded, skip map[string]bool) string {
 }
 
 // explicitFile reports whether compPath came from the --statestore /
-// DEVDASHBOARD_STATESTORE_FILE setting.
+// DEVDASHBOARD_STATESTORE_FILE setting or sits under DEVDASHBOARD_RESOURCES_PATH.
 func (rc *reconciler) explicitFile(compPath string) bool {
-	return rc.stateStorePath != "" && pathUnder(compPath, []string{rc.stateStorePath})
+	if rc.stateStorePath != "" && pathUnder(compPath, []string{rc.stateStorePath}) {
+		return true
+	}
+	return len(rc.extraResPaths) > 0 && pathUnder(compPath, rc.extraResPaths)
 }
 
 // resourcesPathComponents detects the state components under the container

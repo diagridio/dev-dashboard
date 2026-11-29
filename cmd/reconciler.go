@@ -54,7 +54,8 @@ type reconciler struct {
 	// composeEnv returns the compose endpoint/mount context (nil = no compose).
 	composeEnv func() discovery.ComposeEnv
 	// extraResPaths are appended to the reconciler's resource scan paths on every
-	// reconcile (aspire-mode DEVDASHBOARD_RESOURCES_PATH); nil in host mode.
+	// reconcile (DEVDASHBOARD_RESOURCES_PATH); nil when it isn't set. Actor
+	// store matching treats its components as an explicit choice.
 	extraResPaths []string
 	// tcEnv returns the Testcontainers address context and tcFiles the
 	// component files extracted from Testcontainers daprd containers (nil = no
@@ -393,6 +394,12 @@ func (rc *reconciler) componentFor(id string) (statestore.Component, bool) {
 		if e.ID == id {
 			comp, _ := rc.componentForEntry(e, nil)
 			return comp, true
+		}
+	}
+	// Actor stores matched under DEVDASHBOARD_RESOURCES_PATH (never listed).
+	for _, c := range rc.resourcesPathComponents() {
+		if entryID(SourceAuto, normPath(c.Path)) == id {
+			return c, true
 		}
 	}
 	return statestore.Component{}, false

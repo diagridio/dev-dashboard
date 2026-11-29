@@ -538,6 +538,37 @@ func TestActorStoreExplicitBeatsTestcontainers(t *testing.T) {
 	})
 }
 
+// TestActorStoreHostResourcesPathIsExplicit: in host mode a component under
+// DEVDASHBOARD_RESOURCES_PATH is an explicit choice, ranked with --statestore:
+// it beats a same-named store outside the app, and the app's own still wins.
+func TestActorStoreHostResourcesPathIsExplicit(t *testing.T) {
+	home := t.TempDir()
+	resDir := filepath.Join(t.TempDir(), "mounted")
+	global := seedActorYAML(t, filepath.Join(home, ".dapr", "components"), "statestore")
+	chosen := seedActorYAML(t, resDir, "statestore")
+	reg := LoadRegistry(home)
+	require.NoError(t, reg.UpsertAuto(ConnEntry{Name: "statestore", Type: "state.sqlite", Path: global}))
+	pool := newConnPool("default", &http.Client{}, nil, (&fakeOpener{}).open, nil)
+	rc := newReconciler(context.Background(), nil, "default", home, "", &http.Client{}, reg, pool, nil, []string{resDir}, nil, nil)
+	t.Cleanup(func() { _ = rc.Close() })
+
+	in := discovery.Instance{Components: stateComps("statestore"), ResourcePaths: []string{filepath.Join(t.TempDir(), "app")}}
+	ref := rc.ActorStoreFor(in)
+	require.True(t, ref.OK, ref.Hint)
+	require.Equal(t, entryID(SourceAuto, normPath(chosen)), ref.ID)
+	_, found := rc.StateFor(ref.ID)
+	require.True(t, found, "StateFor must accept the resources-path store id in host mode")
+
+	// The app's own flagged store still wins over the resources path.
+	appDir := filepath.Join(t.TempDir(), "own")
+	mine := seedActorYAML(t, appDir, "statestore")
+	require.NoError(t, reg.UpsertAuto(ConnEntry{Name: "statestore", Type: "state.sqlite", Path: mine}))
+	in.ResourcePaths = []string{appDir}
+	ref = rc.ActorStoreFor(in)
+	require.True(t, ref.OK, ref.Hint)
+	require.Equal(t, entryID(SourceAuto, normPath(mine)), ref.ID)
+}
+
 // TestActorStoreNotOwnHintWhenOwnUnflagged: the hint is accurate when the app's
 // own same-named store exists but isn't flagged actorStateStore.
 func TestActorStoreNotOwnHintWhenOwnUnflagged(t *testing.T) {
