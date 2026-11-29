@@ -6,6 +6,7 @@ import (
 	"github.com/dapr/durabletask-go/api/protos"
 	"github.com/dapr/durabletask-go/backend/runtimestate"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 	"google.golang.org/protobuf/types/known/wrapperspb"
 )
 
@@ -109,6 +110,7 @@ func decodeEvent(e *protos.HistoryEvent) HistoryEvent {
 		s := e.GetTaskScheduled()
 		ev.Name = s.GetName()
 		ev.Input = strval(s.GetInput())
+		ev.TaskExecutionID = s.GetTaskExecutionId()
 	case e.GetTaskCompleted() != nil:
 		ev.Type = "TaskCompleted"
 		c := e.GetTaskCompleted()
@@ -121,6 +123,22 @@ func decodeEvent(e *protos.HistoryEvent) HistoryEvent {
 		ev.FailureDetails = failureFromProto(f.GetFailureDetails())
 	case e.GetTimerCreated() != nil:
 		ev.Type = "TimerCreated"
+		tc := e.GetTimerCreated()
+		ev.Name = tc.GetName()
+		if fa := tc.GetFireAt(); fa != nil && !isIndefiniteFireAt(fa) {
+			t := fa.AsTime().Local()
+			ev.FireAt = &t
+		}
+		switch o := tc.GetOrigin().(type) {
+		case *protos.TimerCreatedEvent_CreateTimer:
+			ev.TimerOrigin = &TimerOrigin{Kind: "createTimer"}
+		case *protos.TimerCreatedEvent_ExternalEvent:
+			ev.TimerOrigin = &TimerOrigin{Kind: "externalEvent", EventName: o.ExternalEvent.GetName()}
+		case *protos.TimerCreatedEvent_ActivityRetry:
+			ev.TimerOrigin = &TimerOrigin{Kind: "activityRetry", TaskExecutionID: o.ActivityRetry.GetTaskExecutionId()}
+		case *protos.TimerCreatedEvent_ChildWorkflowRetry:
+			ev.TimerOrigin = &TimerOrigin{Kind: "childWorkflowRetry", InstanceID: o.ChildWorkflowRetry.GetInstanceId()}
+		}
 	case e.GetTimerFired() != nil:
 		ev.Type = "TimerFired"
 		ev.ScheduledID = i32ptr(e.GetTimerFired().GetTimerId())
@@ -211,4 +229,10 @@ func historyLength(meta []byte) (uint64, bool) {
 		n = md.GetHistoryLength()
 	}
 	return n, n > 0 && n <= maxHistoryEntries
+}
+
+// isIndefiniteFireAt reports whether ts is the 9999-12-31T23:59:59.999999999Z
+// sentinel the SDK uses for a timer that waits for an event with no timeout.
+func isIndefiniteFireAt(ts *timestamppb.Timestamp) bool {
+	return ts.GetSeconds() == 253402300799 && ts.GetNanos() == 999999999
 }
