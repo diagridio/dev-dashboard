@@ -592,9 +592,7 @@ details.evd > summary::-webkit-details-marker { display: none; }
 a.pairchip, span.pairchip {
   font-family: var(--mono); font-size: 10px; color: var(--muted);
   text-decoration: none; border: 1px solid var(--line); border-radius: 6px;
-  padding: 1px 6px; display: inline-flex; gap: 5px; align-items: flex-start;
-  /* Wrap rather than clip: .metagrid is overflow:hidden and instance IDs are long. */
-  min-width: 0; max-width: 100%; white-space: normal; overflow-wrap: anywhere;
+  padding: 1px 6px; display: inline-flex; gap: 5px; align-items: center; white-space: nowrap;
 }
 a.pairchip { cursor: pointer; color: var(--text); }
 a.pairchip:hover { border-color: var(--accent-bright); text-decoration: underline; }
