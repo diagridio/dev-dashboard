@@ -327,6 +327,21 @@ func TestComposeAppLayoutUnchanged(t *testing.T) {
 	require.True(t, r.SidecarReachable)
 }
 
+func TestComposeRepeatedResourcesPath(t *testing.T) {
+	crt := newFakeCRT(t)
+	inspect := string(crt.responses["inspect aaa111"])
+	inspect = strings.Replace(inspect, `"-resources-path", "/components",`, `"-resources-path", "/components", "-resources-path", "/actors",`, 1)
+	inspect = strings.Replace(inspect,
+		`{ "Type": "bind", "Source": "/Users/dev/saga/components", "Destination": "/components" },`,
+		`{ "Type": "bind", "Source": "/Users/dev/saga/components", "Destination": "/components" },
+      { "Type": "bind", "Source": "/Users/dev/saga/actors", "Destination": "/actors" },`, 1)
+	crt.responses["inspect aaa111"] = []byte(inspect)
+	results, err := NewComposeSource(crt).Scanner()()
+	require.NoError(t, err)
+	require.Len(t, results, 1)
+	require.Equal(t, []string{"/Users/dev/saga/components", "/Users/dev/saga/actors"}, results[0].ResourcePaths)
+}
+
 func TestComposeAppAddr(t *testing.T) {
 	ports := `{"3500/tcp": [{"HostPort":"55010"}], "8080/tcp": [{"HostPort":"55012"}]}`
 	// Docs layout, empty channel address: the namespace owner's service.

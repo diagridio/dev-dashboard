@@ -24,14 +24,14 @@ func TestParseDaprdArgs(t *testing.T) {
 				"-resources-path", "/components", "-config", "/dapr_config/config.yml",
 				"-log-level", "info"},
 			want: daprdArgs{AppID: "primes-go", AppChannelAddress: "primes-go",
-				ResourcesPath: "/components", ConfigPath: "/dapr_config/config.yml",
+				ResourcesPaths: []string{"/components"}, ConfigPath: "/dapr_config/config.yml",
 				AppPort: 8080, HTTPPort: 3500, GRPCPort: 50001},
 			ok: true,
 		},
 		{
 			name: "double-dash equals forms with absolute binary path",
 			argv: []string{"/daprd", "--app-id=orders", "--dapr-http-port=3501", "--components-path=/comps"},
-			want: daprdArgs{AppID: "orders", ResourcesPath: "/comps", HTTPPort: 3501, GRPCPort: 50001},
+			want: daprdArgs{AppID: "orders", ResourcesPaths: []string{"/comps"}, HTTPPort: 3501, GRPCPort: 50001},
 			ok:   true,
 		},
 		{
@@ -62,6 +62,13 @@ func TestParseDaprdArgs(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestParseDaprdArgs_RepeatedResourcesPath(t *testing.T) {
+	args, ok := parseDaprdArgs([]string{"./daprd", "--app-id", "a",
+		"-resources-path", "/one", "--resources-path=/two", "--components-path", "/legacy", "-resources-path", "/one"})
+	require.True(t, ok)
+	require.Equal(t, []string{"/one", "/two", "/legacy"}, args.ResourcesPaths, "every value, in order, without duplicates")
 }
 
 func TestParseDaprdArgs_AppProtocol(t *testing.T) {

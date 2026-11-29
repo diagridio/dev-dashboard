@@ -180,9 +180,9 @@ func (s *ComposeSource) scanOnce() ([]ScanResult, ComposeEnv, error) {
 			r.SidecarHint = fmt.Sprintf("daprd's HTTP port %d isn't published to the host; publish port %d on the %q service",
 				args.HTTPPort, args.HTTPPort, ownerService(owner))
 		}
-		if args.ResourcesPath != "" {
-			if host, ok := TranslateMountPath(c.Mounts, args.ResourcesPath); ok {
-				r.ResourcePaths = []string{host}
+		for _, p := range args.ResourcesPaths {
+			if host, ok := TranslateMountPath(c.Mounts, p); ok {
+				r.ResourcePaths = append(r.ResourcePaths, host)
 				env.PathProject[host] = c.Project
 			}
 		}

@@ -182,9 +182,11 @@ func (s *TestcontainersSource) scanOnce() ([]ScanResult, TestcontainersEnv, erro
 		}
 		r.SidecarReachable = r.HTTPPort != 0
 		r.AppAddr, r.AppAddrHint = testcontainersAppAddr(env.Addrs, r.TestcontainersSession, args)
-		if args.ResourcesPath != "" {
-			r.ResourcePaths = []string{c.Name + ":" + args.ResourcesPath}
-			s.extractResources(ctx, c, args.ResourcesPath)
+		for _, p := range args.ResourcesPaths {
+			r.ResourcePaths = append(r.ResourcePaths, c.Name+":"+p)
+		}
+		if len(args.ResourcesPaths) > 0 {
+			s.extractResources(ctx, c, args.ResourcesPaths)
 		}
 		if args.ConfigPath != "" {
 			r.ConfigPath = c.Name + ":" + args.ConfigPath
@@ -211,44 +213,52 @@ func (s *TestcontainersSource) scanOnce() ([]ScanResult, TestcontainersEnv, erro
 	return results, env, nil
 }
 
-// extractResources copies the container's resources dir out as a tar stream
-// (`cp <id>:<dir> -`, no shell needed — works on distroless images) and
-// caches the YAML files per container ID. Runs once per container; genuine
-// failures are pinned and not retried, while context-expiry failures are
-// retried on the next scan. Caller holds s.mu (extractResources is only ever
-// called from scanOnce, which is only ever called from scan while s.mu is
-// held).
-func (s *TestcontainersSource) extractResources(ctx context.Context, c composeContainer, dir string) {
+// extractResources copies each of the container's resources dirs out as a
+// tar stream (`cp <id>:<dir> -`, no shell needed — works on distroless
+// images) and caches the YAML files per container ID. Runs once per
+// container; genuine failures are pinned and not retried (a dir that fails is
+// skipped; the container is pinned as failed only when every dir fails),
+// while context-expiry failures retry the whole container on the next scan.
+// Caller holds s.mu (extractResources is only ever called from scanOnce,
+// which is only ever called from scan while s.mu is held).
+func (s *TestcontainersSource) extractResources(ctx context.Context, c composeContainer, dirs []string) {
 	if _, done := s.extracted[c.ID]; done || s.extractFailed[c.ID] {
 		return
 	}
-	raw, err := s.run.Run(ctx, "cp", c.ID+":"+dir, "-")
-	if err != nil {
-		if extractionRetryable(ctx, err) {
-			// The cp call shares scanOnce's single scan-wide context with ps
-			// and inspect; a slow docker round-trip can expire the deadline
-			// mid-cp. That's transient, not a genuine extraction failure —
-			// leave extractFailed unset so the next scan retries.
-			logger().Warn("testcontainers resource extraction timed out, will retry", "container", c.Name, "err", err)
-			return
+	var out []ExtractedFile
+	failed := 0
+	for _, dir := range dirs {
+		raw, err := s.run.Run(ctx, "cp", c.ID+":"+dir, "-")
+		if err != nil {
+			if extractionRetryable(ctx, err) {
+				// The cp call shares scanOnce's single scan-wide context with ps
+				// and inspect; a slow docker round-trip can expire the deadline
+				// mid-cp. That's transient, not a genuine extraction failure —
+				// leave extractFailed unset so the next scan retries.
+				logger().Warn("testcontainers resource extraction timed out, will retry", "container", c.Name, "err", err)
+				return
+			}
+			logger().Warn("testcontainers resource extraction failed", "container", c.Name, "dir", dir, "err", err)
+			failed++
+			continue
 		}
-		logger().Warn("testcontainers resource extraction failed", "container", c.Name, "err", err)
+		files, err := extractYAMLFromTar(raw)
+		if err != nil {
+			logger().Warn("testcontainers resource tar parse failed", "container", c.Name, "dir", dir, "err", err)
+			failed++
+			continue
+		}
+		base := path.Base(strings.TrimSuffix(dir, "/"))
+		for name, content := range files {
+			// Tar member names are relative to the copied dir's parent (e.g.
+			// "dapr-resources/kvstore.yaml"); rebase onto the container path.
+			rel := strings.TrimPrefix(name, base+"/")
+			out = append(out, ExtractedFile{Container: c.Name, Path: dir + "/" + rel, Content: content})
+		}
+	}
+	if failed == len(dirs) {
 		s.extractFailed[c.ID] = true
 		return
-	}
-	files, err := extractYAMLFromTar(raw)
-	if err != nil {
-		logger().Warn("testcontainers resource tar parse failed", "container", c.Name, "err", err)
-		s.extractFailed[c.ID] = true
-		return
-	}
-	out := make([]ExtractedFile, 0, len(files))
-	base := path.Base(strings.TrimSuffix(dir, "/"))
-	for name, content := range files {
-		// Tar member names are relative to the copied dir's parent (e.g.
-		// "dapr-resources/kvstore.yaml"); rebase onto the container path.
-		rel := strings.TrimPrefix(name, base+"/")
-		out = append(out, ExtractedFile{Container: c.Name, Path: dir + "/" + rel, Content: content})
 	}
 	s.extracted[c.ID] = out
 }

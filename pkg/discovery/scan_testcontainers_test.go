@@ -117,6 +117,28 @@ func TestTestcontainersScanner_ExtractsResourceFiles(t *testing.T) {
 	require.Contains(t, string(files[0].Content), "state.in-memory")
 }
 
+func TestTestcontainersScanner_RepeatedResourcesPath(t *testing.T) {
+	crt := fakeTestcontainersRunner(t)
+	crt.responses["inspect 28af628017d1"] = []byte(strings.Replace(testcontainersInspectJSON,
+		`"--resources-path", "/dapr-resources"]`, `"--resources-path", "/dapr-resources", "--resources-path", "/actor-resources"]`, 1))
+	crt.responses["cp 28af628017d1:/dapr-resources"] = resourcesTar(t)
+	crt.responses["cp 28af628017d1:/actor-resources"] = buildTar(t, map[string]string{
+		"actor-resources/actorstore.yaml": "apiVersion: dapr.io/v1alpha1\nkind: Component\nmetadata:\n  name: actorstore\nspec:\n  type: state.redis\n  version: v1\n",
+	})
+	src := NewTestcontainersSource(crt)
+
+	results, err := src.Scanner()()
+	require.NoError(t, err)
+	require.Len(t, results, 1)
+	require.Equal(t, []string{"crazy_lamport:/dapr-resources", "crazy_lamport:/actor-resources"}, results[0].ResourcePaths)
+
+	var paths []string
+	for _, f := range src.Files() {
+		paths = append(paths, f.Path)
+	}
+	require.ElementsMatch(t, []string{"/dapr-resources/kvstore.yaml", "/actor-resources/actorstore.yaml"}, paths)
+}
+
 func TestTestcontainersScanner_ExtractionCachedAndEvicted(t *testing.T) {
 	crt := fakeTestcontainersRunner(t)
 	crt.responses["cp 28af628017d1:/dapr-resources"] = resourcesTar(t)
