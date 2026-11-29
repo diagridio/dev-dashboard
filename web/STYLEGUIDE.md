@@ -309,7 +309,7 @@ component fails the suite until the doc is updated.
 - `.stats` / `.stat` — auto-fit grid of summary tiles. `.stat .n` (big number —
   **mono** + tabular-nums by default), `.stat .l` (caption label).
 - `.metagrid` — dense 4-col key/value header grid (`.m` cell, `.m.span2` to span,
-  `.k` label, `.v` value, `.v.mono`). Used on detail headers.
+  `.m.span4` for a full-width row, `.k` label, `.v` value, `.v.mono`). Used on detail headers.
 - `.kv` — 2-col key/value list inside a panel (`.kk` key, `.vv` value, `.vv.mono`).
 - `.twocol` / `.io` — two equal columns (collapse to 1 on narrow screens).
 - `.md` — master-detail split (300px list + flexible pane); list items are `.ci`
@@ -441,6 +441,9 @@ scrollbars.
 - Related-event pairing: `a.pairchip` / `span.pairchip` (`.pending` dashed),
   with `.ev.pair-hover` / `.ev.pair-selected` highlight states; `.retrybadge`
   flags retries.
+- Waiting on (workflow detail meta grid): `.waitchip` link chips, each with a
+  `--run-fg` dot, wrapped in `.waitchips`; `.waitchip.dim` fades them while the
+  instance is suspended.
 
 **Control Plane cards** — `.cp-*`: structural classes for labelled fields in a
 service card: `.cp-card` (padding), `.cp-field` (stack), `.cp-label` (the

@@ -2,7 +2,7 @@ import { render, screen, waitFor, act, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { http, HttpResponse } from 'msw'
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { QueryClient } from '@tanstack/react-query'
 import { server } from '../test/setup'
 import { QueryProvider, makeQueryClient } from '../lib/query'
@@ -855,7 +855,9 @@ describe('WorkflowDetail', () => {
       ),
     )
     renderDetail(undefined, '/workflows/order/parent-1')
-    const link = await screen.findByRole('link', { name: /child-9/ })
+    await screen.findAllByRole('link', { name: /child-9/ })
+    const timeline = document.querySelector('.timeline') as HTMLElement
+    const link = within(timeline).getByRole('link', { name: /child-9/ })
     expect(link).toHaveAttribute('href', '/workflows/order/child-9')
   })
 
@@ -877,7 +879,9 @@ describe('WorkflowDetail', () => {
       ),
     )
     renderDetail(undefined, '/workflows/order/parent-1?store=redis-auto')
-    const link = await screen.findByRole('link', { name: /child-9/ })
+    await screen.findAllByRole('link', { name: /child-9/ })
+    const timeline = document.querySelector('.timeline') as HTMLElement
+    const link = within(timeline).getByRole('link', { name: /child-9/ })
     expect(link).toHaveAttribute('href', '/workflows/order/child-9?store=redis-auto')
   })
 })
@@ -1363,5 +1367,155 @@ describe('WorkflowDetail — failure banner', () => {
     renderDetail()
     await waitFor(() => expect(screen.getByText('COMPLETED')).toBeInTheDocument())
     expect(screen.queryByRole('alert')).toBeNull()
+  })
+})
+
+describe('WorkflowDetail — Waiting on', () => {
+  const NOW = Date.UTC(2026, 5, 26, 10, 30, 0)
+  const at = (offsetMs: number) => new Date(NOW + offsetMs).toISOString()
+  const started = { sequenceId: -1, timestamp: at(-60_000), type: 'ExecutionStarted', name: 'OrderWorkflow' }
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(NOW)
+    server.use(http.get('/api/apps', () => HttpResponse.json([{ appId: 'order', health: 'healthy' }])))
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  function serve(history: object[], status = 'Running') {
+    server.use(
+      http.get('/api/workflows/order/abc', () =>
+        HttpResponse.json({
+          appId: 'order',
+          instanceId: 'abc',
+          name: 'OrderWorkflow',
+          status,
+          createdAt: at(-60_000),
+          lastUpdatedAt: at(-1_000),
+          replayCount: 0,
+          history: [started, ...history],
+        }),
+      ),
+    )
+  }
+
+  async function waitingField() {
+    const label = await screen.findByText('Waiting on')
+    return label.closest('.waiting') as HTMLElement
+  }
+
+  const chips = (field: HTMLElement) => Array.from(field.querySelectorAll<HTMLElement>('.waitchip'))
+
+  it('shows Waiting on with an external-event chip for a running instance', async () => {
+    serve([
+      {
+        sequenceId: 0, timestamp: at(-1_000), type: 'TimerCreated',
+        timerOrigin: { kind: 'externalEvent', eventName: 'approve' }, fireAt: at(600_000),
+      },
+    ])
+    renderDetail()
+    const field = await waitingField()
+    const [chip] = chips(field)
+    expect(chip).toHaveTextContent('external event')
+    expect(chip).toHaveTextContent('approve')
+    expect(chip).toHaveTextContent('timeout in 10m 00s')
+    expect(chip).toHaveAttribute('href', '#event-1')
+  })
+
+  it('shows no timeout for an indefinite wait', async () => {
+    serve([
+      {
+        sequenceId: 0, timestamp: at(-1_000), type: 'TimerCreated',
+        timerOrigin: { kind: 'externalEvent', eventName: 'approve' },
+      },
+    ])
+    renderDetail()
+    const [chip] = chips(await waitingField())
+    expect(chip).toHaveTextContent('external event approve · no timeout')
+  })
+
+  it('shows an activity chip with elapsed time', async () => {
+    serve([{ sequenceId: 0, timestamp: at(-12_000), type: 'TaskScheduled', name: 'ChargeCard' }])
+    renderDetail()
+    const [chip] = chips(await waitingField())
+    expect(chip).toHaveTextContent('activity')
+    expect(chip).toHaveTextContent('ChargeCard')
+    expect(chip).toHaveTextContent('running 12s')
+  })
+
+  it('links a child workflow chip to the child instance', async () => {
+    serve([
+      { sequenceId: 0, timestamp: at(-5_000), type: 'SubOrchestrationCreated', name: 'ChildWorkflow', instanceId: 'child-1' },
+    ])
+    renderDetail()
+    const [chip] = chips(await waitingField())
+    expect(chip).toHaveTextContent('child workflow ChildWorkflow · child-1')
+    const link = within(chip).getByRole('link', { name: 'child-1' })
+    expect(link.getAttribute('href')).toContain('/workflows/order/child-1')
+    expect(within(chip).getByRole('link', { name: /child workflow/ })).toHaveAttribute('href', '#event-1')
+  })
+
+  it('shows resume first and dims the rest when suspended', async () => {
+    serve(
+      [
+        { sequenceId: 0, timestamp: at(-12_000), type: 'TaskScheduled', name: 'ChargeCard' },
+        { sequenceId: 1, timestamp: at(-11_000), type: 'TaskScheduled', name: 'Ship' },
+      ],
+      'Suspended',
+    )
+    renderDetail()
+    const all = chips(await waitingField())
+    expect(all).toHaveLength(3)
+    expect(all[0]).toHaveTextContent(/^resume$/)
+    expect(all[0]).not.toHaveClass('dim')
+    expect(all[1]).toHaveClass('dim')
+    expect(all[2]).toHaveClass('dim')
+  })
+
+  it.each(['Pending', 'Completed', 'Failed', 'Terminated'])('hides Waiting on for %s', async (status) => {
+    // An open TaskScheduled (e.g. a WhenAny loser on a Completed instance) must not show.
+    serve([{ sequenceId: 0, timestamp: at(-12_000), type: 'TaskScheduled', name: 'Loser' }], status)
+    renderDetail()
+    await waitFor(() => expect(screen.getByText(status.toUpperCase())).toBeInTheDocument())
+    expect(screen.queryByText('Waiting on')).toBeNull()
+    expect(document.querySelector('.waiting')).toBeNull()
+  })
+
+  it('shows the empty message when running with nothing open', async () => {
+    serve([])
+    renderDetail()
+    const field = await waitingField()
+    expect(field).toHaveTextContent(
+      "Nothing scheduled. Apps on an SDK older than Dapr 1.18 don't record which external event a workflow waits for.",
+    )
+    expect(chips(field)).toHaveLength(0)
+  })
+
+  it('shows four chips and +2 more for six open items', async () => {
+    serve(
+      [0, 1, 2, 3, 4, 5].map((i) => ({
+        sequenceId: i, timestamp: at(-10_000 + i), type: 'TaskScheduled', name: `Act${i}`,
+      })),
+    )
+    renderDetail()
+    const field = await waitingField()
+    expect(chips(field)).toHaveLength(4)
+    const more = within(field).getByRole('link', { name: '+2 more' })
+    expect(more).toHaveAttribute('href', '#event-5')
+  })
+
+  it('shows due when a countdown has passed', async () => {
+    serve([
+      {
+        sequenceId: 0, timestamp: at(-60_000), type: 'TimerCreated', name: 'nap',
+        timerOrigin: { kind: 'createTimer' }, fireAt: at(-5_000),
+      },
+    ])
+    renderDetail()
+    const [chip] = chips(await waitingField())
+    expect(chip).toHaveTextContent('timer nap · due')
+    expect(chip.textContent).not.toMatch(/fires in/)
   })
 })

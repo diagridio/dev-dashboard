@@ -14,6 +14,8 @@ import type { WorkflowStatus, WorkflowHistoryEvent, WorkflowFailureDetails } fro
 import { copyText } from '../lib/clipboard'
 import { sortHistoryForDisplay, orderHistoryForDisplay, eventAnchorId, type HistoryOrder } from '../lib/eventOrder'
 import { buildPairIndex, type PairInfo } from '../lib/pairing'
+import { openItems } from '../lib/openItems'
+import { WaitingOn } from '../components/WaitingOn'
 import { getHistoryOrder, setHistoryOrder } from '../lib/prefs'
 
 // ---------------------------------------------------------------------------
@@ -632,6 +634,13 @@ export function WorkflowDetail() {
             )}
           </div>
         </div>
+        <WaitingOn
+          items={openItems(orderedHistory, pairIndex)}
+          status={execution.status}
+          now={Date.now()}
+          appId={appId ?? execution.appId}
+          store={store}
+        />
       </div>
 
       {/* ------------------------------------------------------------------ */}
