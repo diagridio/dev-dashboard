@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/diagridio/dev-dashboard/pkg/addrmap"
 	"github.com/diagridio/dev-dashboard/pkg/discovery"
 	"github.com/diagridio/dev-dashboard/pkg/server"
 	"github.com/diagridio/dev-dashboard/pkg/statestore"
@@ -558,9 +559,12 @@ spec:
 	composeEnv := func() discovery.ComposeEnv {
 		return discovery.ComposeEnv{
 			Projects: map[string]discovery.ComposeProject{
-				"saga": {ServicePorts: map[string]map[int]int{"redis": {6379: 16379}}},
+				"saga": {},
 			},
 			PathProject: map[string]string{dir: "saga"},
+			Addrs: addrmap.NewTable([]addrmap.Container{
+				{ID: "r1", Name: "saga-redis-1", Group: "saga", Service: "redis", Ports: map[int]int{6379: 16379}},
+			}),
 		}
 	}
 	rc := newReconciler(context.Background(), nil, "default", "", "", nil, nil, nil, composeEnv, nil)
@@ -578,6 +582,26 @@ spec:
 	if rc.translate(foreign).Metadata["redisHost"] != "redis:6379" {
 		t.Fatal("foreign store must be untouched")
 	}
+}
+
+func TestTranslateDocsLayoutStore(t *testing.T) {
+	dir := t.TempDir()
+	composeEnv := func() discovery.ComposeEnv {
+		return discovery.ComposeEnv{
+			Projects:    map[string]discovery.ComposeProject{"shop": {}},
+			PathProject: map[string]string{dir: "shop"},
+			Addrs: addrmap.NewTable([]addrmap.Container{
+				{ID: "d1", Name: "shop-daprd-1", Group: "shop", Service: "daprd", NetworkMode: "container:app1"},
+				{ID: "r1", Name: "shop-redis-1", Group: "shop", Service: "redis", Ports: map[int]int{6379: 55013}},
+			}),
+		}
+	}
+	rc := newReconciler(context.Background(), nil, "default", "", "", nil, nil, nil, composeEnv, nil)
+	c := statestore.Component{
+		Name: "statestore", Type: "state.redis", Path: filepath.Join(dir, "statestore.yaml"),
+		Metadata: map[string]string{"redisHost": "redis:6379"},
+	}
+	require.Equal(t, "localhost:55013", rc.translate(c).Metadata["redisHost"])
 }
 
 func TestReconciler_UndismissActiveStore(t *testing.T) {

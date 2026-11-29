@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -110,11 +111,11 @@ func (rc *reconciler) translate(c statestore.Component) statestore.Component {
 	}
 	proj := env.Projects[projName]
 	hosts := func(host string, port int) (string, bool) {
-		hp, ok := proj.ServicePorts[host][port]
-		if !ok {
+		addr, err := env.Addrs.Resolve(projName, net.JoinHostPort(host, strconv.Itoa(port)))
+		if err != nil {
 			return "", false
 		}
-		return "localhost:" + strconv.Itoa(hp), true
+		return addr, true
 	}
 	paths := func(p string) (string, bool) {
 		return discovery.TranslateMountPath(proj.Mounts, p)

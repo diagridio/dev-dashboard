@@ -57,6 +57,12 @@ type ScanResult struct {
 	// SidecarReachable is false only for compose sidecars whose HTTP port is
 	// not published to the host (metadata/health enrichment impossible).
 	SidecarReachable bool
+	// SidecarHint says why the sidecar isn't reachable, naming the port and
+	// service to publish ("" when reachable or not a compose sidecar).
+	SidecarHint string
+	// AppAddr is host:port where the dashboard reaches the app's port
+	// ("" = unknown).
+	AppAddr string
 
 	// DaprHTTPBaseURL, when set (contract source: aspire or compose), replaces
 	// http://127.0.0.1:<HTTPPort> as the daprd HTTP endpoint for health,
@@ -207,8 +213,8 @@ func (s *service) enrich(ctx context.Context, r ScanResult) Instance {
 		Source: r.Source, ComposeProject: r.ComposeProject, ComposeService: r.ComposeService,
 		DaprdContainerID: r.DaprdContainerID, DaprdContainerName: r.DaprdContainerName,
 		AppContainerID: r.AppContainerID, AppContainerName: r.AppContainerName,
-		SidecarReachable: r.SidecarReachable,
-		AppStatus:        r.AppStatus, DaprdStatus: r.DaprdStatus,
+		SidecarReachable: r.SidecarReachable, SidecarHint: r.SidecarHint, AppAddr: r.AppAddr,
+		AppStatus: r.AppStatus, DaprdStatus: r.DaprdStatus,
 		DaprHTTPBaseURL: r.DaprHTTPBaseURL, DaprGRPCAddr: r.DaprGRPCAddr, DaprGRPCTLS: r.DaprGRPCTLS, Namespace: r.Namespace, Label: r.Label,
 		TestcontainersSession: r.TestcontainersSession,
 	}

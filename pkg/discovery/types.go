@@ -34,6 +34,10 @@ type Instance struct {
 	AppContainerID     string `json:"appContainerId,omitempty"`
 	AppContainerName   string `json:"appContainerName,omitempty"`
 	SidecarReachable   bool   `json:"sidecarReachable"`
+	// SidecarHint says why the sidecar isn't reachable and what to publish.
+	SidecarHint string `json:"sidecarHint,omitempty"`
+	// AppAddr is host:port where the dashboard reaches the app's port ("" = unknown).
+	AppAddr string `json:"appAddr,omitempty"`
 	// DaprHTTPBaseURL is the daprd HTTP endpoint for contract-declared apps
 	// ("" otherwise; consumers fall back to 127.0.0.1:httpPort).
 	DaprHTTPBaseURL string `json:"daprHttpBaseUrl,omitempty"`
