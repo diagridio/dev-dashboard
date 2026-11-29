@@ -49,7 +49,7 @@ jobs:
       # Resolve the latest stable runtime, Dapr.Workflow (.NET SDK) and go-sdk
       # release for this minor line. The fixtures read DAPR_RUNTIME_VERSION
       # (compose images, testcontainers images), DAPR_DOTNET_SDK_VERSION (Aspire
-      # OrderService) and GO_SDK_VERSION (wfapp image build arg); on 1.19+ the
+      # OrderService and ActorService) and GO_SDK_VERSION (wfapp image build arg); on 1.19+ the
       # compose test also enables the workflow data-reference scenario;
       # `dapr init` below uses the runtime version too, so the Aspire sidecar,
       # placement and scheduler match the SDK the fixture is built against.
@@ -116,7 +116,9 @@ jobs:
             testcontainers) run=TestTestcontainersDiscovery ;;
             aspire)         run='TestAspireDiscovery|TestActorAssertDaprRun' ;;
           esac
-          # -count=1: the compose container test builds the dashboard image
-          # from the repo, which Go's test cache can't see, so never reuse a
-          # cached pass.
-          go test -count=1 -tags e2e -run "$run" -timeout 25m -v ./test/e2e/...
+          # -count=1: the compose container test and the aspire
+          # integration-container variant build the dashboard image from the
+          # repo, which Go's test cache can't see, so never reuse a cached pass.
+          # TestAspireDiscovery runs four AppHosts (one per variant) plus that
+          # image build, hence the longer timeout.
+          go test -count=1 -tags e2e -run "$run" -timeout 40m -v ./test/e2e/...

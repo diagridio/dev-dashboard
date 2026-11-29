@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using Aspire.Hosting.ApplicationModel;
 using CommunityToolkit.Aspire.Hosting.Dapr;
+using Diagrid.Aspire.Hosting.Dashboard;
 using Microsoft.Extensions.DependencyInjection;
 
 // Every host-facing port and path is chosen by the Go e2e test (which uses
@@ -19,6 +20,24 @@ static int RequiredPort(string name)
 static string Required(string name) =>
     Environment.GetEnvironmentVariable(name)
     ?? throw new InvalidOperationException($"{name} not set");
+
+// E2E_ASPIRE_VARIANT picks how the dashboard runs (see aspire_e2e_test.go):
+//   ""                            AddExecutable in aspire mode with a
+//                                 hand-written DEVDASHBOARD_APP_* contract
+//                                 for orderservice (the original fixture)
+//   integration-container         AddDiagridDashboard (the vendored
+//                                 integration), container launch mode
+//   integration-executable        AddDiagridDashboard, executable launch mode
+//   plain-executable-pinned-port  AddExecutable in aspire mode with no
+//                                 contract, so the dashboard scans host
+//                                 processes; actorservice has a pinned port
+// Every variant but "" also runs actorservice.
+var variant = Environment.GetEnvironmentVariable("E2E_ASPIRE_VARIANT") ?? "";
+string[] variants = ["", "integration-container", "integration-executable", "plain-executable-pinned-port"];
+if (!variants.Contains(variant))
+{
+    throw new InvalidOperationException($"E2E_ASPIRE_VARIANT: unknown variant '{variant}'");
+}
 
 var orderServiceDaprHttpPort = RequiredPort("ORDERSERVICE_DAPR_HTTP_PORT");
 // Directory the Go test wrote e2easpirestatestore.yaml into (redisHost
@@ -62,31 +81,101 @@ var orders = builder.AddProject<Projects.OrderService>("orderservice")
         SchedulerHostAddress = "localhost:50006",
     });
 
-var dashBin = Required("DASH_BIN");
-var dashPort = Environment.GetEnvironmentVariable("DASH_PORT") ?? "9099";
+// The actor app the actor pages are checked against. Its HTTP endpoint is
+// proxied by Aspire, except in the pinned-port variant: there the app listens
+// on the test-chosen port itself (no DCP proxy listener), which is the case
+// the dashboard's host scan used to drop.
+if (variant != "")
+{
+    var actorService = builder.AddProject<Projects.ActorService>("actorservice", launchProfileName: null)
+        .WithEnvironment("SEED_COUNT", Required("ACTORSERVICE_SEED_COUNT"));
+    int? actorServiceAppPort = null;
+    if (variant == "plain-executable-pinned-port")
+    {
+        actorServiceAppPort = RequiredPort("ACTORSERVICE_APP_PORT");
+        actorService.WithHttpEndpoint(port: actorServiceAppPort, isProxied: false);
+    }
+    else
+    {
+        actorService.WithHttpEndpoint();
+    }
+    actorService.WithDaprSidecar(new DaprSidecarOptions
+    {
+        AppId = "actorservice",
+        AppPort = actorServiceAppPort,
+        ResourcesPaths = ImmutableHashSet.Create(componentsDir),
+        PlacementHostAddress = "localhost:50005",
+        SchedulerHostAddress = "localhost:50006",
+    });
+}
 
-// Pre-formatted into plain string locals: passing an interpolated string
-// literal directly to WithEnvironment binds to its ExpressionInterpolatedStringHandler
-// overload (for capturing resource references), which rejects a plain int
-// hole like {orderServiceDaprHttpPort}.
-string orderServiceDaprHttpUrl = "http://localhost:" + orderServiceDaprHttpPort;
-string stateStoreFile = Path.Combine(componentsDir, "e2easpirestatestore.yaml");
+var dashPort = RequiredPort("DASH_PORT");
 
-// The dashboard is launched by the AppHost as a plain executable resource in
-// aspire mode. `.WithReference(orders)` alone does not inject the
-// DEVDASHBOARD_APP_* env contract the dashboard's aspire scanner reads
-// (pkg/discovery/scan_aspire.go) — it must be set explicitly.
-builder.AddExecutable("dashboard", dashBin, componentsDir,
-        "--mode", "aspire", "--port", dashPort, "--bind", "0.0.0.0", "--no-open")
-    .WithEnvironment("DEVDASHBOARD_APP_COUNT", "1")
-    .WithEnvironment("DEVDASHBOARD_APP_0_ID", "orderservice")
-    .WithEnvironment("DEVDASHBOARD_APP_0_DAPR_HTTP", orderServiceDaprHttpUrl)
-    .WithEnvironment("DEVDASHBOARD_RESOURCES_PATH", componentsDir)
-    // Workflows capability in aspire container posture is gated on an
-    // explicit state-store component path (cmd/root.go: caps.Workflows =
-    // settings.StateStore != ""); auto-detect across ResourcesPaths is not
-    // enough here.
-    .WithEnvironment("DEVDASHBOARD_STATESTORE_FILE", stateStoreFile);
+switch (variant)
+{
+    case "integration-container":
+    {
+        // The dashboard image built from this branch (the published image
+        // predates the contract it is tested against).
+        var dashboard = builder.AddDiagridDashboard("dashboard",
+            new DiagridDashboardConfiguration
+            {
+                // A copy of the component whose redisHost the container can
+                // reach (host.docker.internal); the test writes it.
+                ComponentsPath = Required("DASH_COMPONENTS_DIR"),
+                ComponentFile = "e2easpirestatestore.yaml",
+                Port = dashPort,
+            },
+            new ContainerLaunchMode { Image = Required("DASH_IMAGE"), Version = Required("DASH_IMAGE_TAG") });
+        // host.docker.internal is Docker Desktop's name for the host; on Linux
+        // the container needs it mapped to reach the test's Redis.
+        ((IResourceBuilder<ContainerResource>)dashboard)
+            .WithContainerRuntimeArgs("--add-host", "host.docker.internal:host-gateway");
+        break;
+    }
+    case "integration-executable":
+        builder.AddDiagridDashboard("dashboard",
+            new DiagridDashboardConfiguration
+            {
+                ComponentsPath = componentsDir,
+                ComponentFile = "e2easpirestatestore.yaml",
+                Port = dashPort,
+            },
+            new ExecutableLaunchMode(Required("DASH_BIN")));
+        break;
+    case "plain-executable-pinned-port":
+        // No DEVDASHBOARD_* variables at all: the dashboard finds the apps,
+        // their sidecars and the store by scanning host processes.
+        builder.AddExecutable("dashboard", Required("DASH_BIN"), componentsDir,
+            "--mode", "aspire", "--port", dashPort.ToString(), "--no-open");
+        break;
+    default:
+    {
+        // Pre-formatted into plain string locals: passing an interpolated string
+        // literal directly to WithEnvironment binds to its ExpressionInterpolatedStringHandler
+        // overload (for capturing resource references), which rejects a plain int
+        // hole like {orderServiceDaprHttpPort}.
+        string orderServiceDaprHttpUrl = "http://localhost:" + orderServiceDaprHttpPort;
+        string stateStoreFile = Path.Combine(componentsDir, "e2easpirestatestore.yaml");
+
+        // The dashboard is launched by the AppHost as a plain executable resource in
+        // aspire mode. `.WithReference(orders)` alone does not inject the
+        // DEVDASHBOARD_APP_* env contract the dashboard's aspire scanner reads
+        // (pkg/discovery/scan_aspire.go) — it must be set explicitly.
+        builder.AddExecutable("dashboard", Required("DASH_BIN"), componentsDir,
+                "--mode", "aspire", "--port", dashPort.ToString(), "--bind", "0.0.0.0", "--no-open")
+            .WithEnvironment("DEVDASHBOARD_APP_COUNT", "1")
+            .WithEnvironment("DEVDASHBOARD_APP_0_ID", "orderservice")
+            .WithEnvironment("DEVDASHBOARD_APP_0_DAPR_HTTP", orderServiceDaprHttpUrl)
+            .WithEnvironment("DEVDASHBOARD_RESOURCES_PATH", componentsDir)
+            // Workflows capability in aspire container posture is gated on an
+            // explicit state-store component path (cmd/root.go: caps.Workflows =
+            // settings.StateStore != ""); auto-detect across ResourcesPaths is not
+            // enough here.
+            .WithEnvironment("DEVDASHBOARD_STATESTORE_FILE", stateStoreFile);
+        break;
+    }
+}
 
 var app = builder.Build();
 

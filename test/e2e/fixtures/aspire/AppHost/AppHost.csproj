@@ -15,6 +15,11 @@
 
   <ItemGroup>
     <ProjectReference Include="..\OrderService\OrderService.csproj" />
+    <ProjectReference Include="..\ActorService\ActorService.csproj" />
+    <!-- The dashboard hosting integration, vendored until its NuGet package
+         is released (vendor/dashboard-aspire/VENDORED.md). A library, not an
+         app the AppHost runs. -->
+    <ProjectReference Include="..\vendor\dashboard-aspire\Hosting.Dashboard\Hosting.Dashboard.csproj" IsAspireProjectResource="false" />
   </ItemGroup>
 
 </Project>
