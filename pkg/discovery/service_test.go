@@ -584,7 +584,9 @@ func (fakeAspireResolver) CommandForPort(port int) (string, bool) {
 	return "/path/to/dcp run-controllers", true
 }
 
-func (fakeAspireResolver) PIDForPort(int) (int, bool) { return 0, false }
+func (fakeAspireResolver) PIDForPort(int) (int, bool)       { return 0, false }
+func (fakeAspireResolver) ParentPID(int) (int, bool)        { return 0, false }
+func (fakeAspireResolver) ParentCommand(int) (string, bool) { return "", false }
 
 func TestSidecarOrphanedDetection(t *testing.T) {
 	newSvc := func(cliPID int) *service {
@@ -657,6 +659,8 @@ type fakeAppProc struct {
 
 func (f fakeAppProc) CommandForPort(int) (string, bool) { return f.cmd, f.cmd != "" }
 func (f fakeAppProc) PIDForPort(int) (int, bool)        { return f.pid, f.pid != 0 }
+func (f fakeAppProc) ParentPID(int) (int, bool)         { return 0, false }
+func (f fakeAppProc) ParentCommand(int) (string, bool)  { return "", false }
 
 // portOf parses the port out of an httptest server URL.
 func portOf(t *testing.T, rawURL string) int {

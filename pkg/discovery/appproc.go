@@ -16,6 +16,10 @@ type appProcResolver interface {
 	CommandForPort(port int) (string, bool)
 	// PIDForPort returns the PID of the port's LISTEN process.
 	PIDForPort(port int) (int, bool)
+	// ParentPID returns the PID of pid's parent process.
+	ParentPID(pid int) (int, bool)
+	// ParentCommand returns the command line of pid's parent process.
+	ParentCommand(pid int) (string, bool)
 }
 
 // isAspireProxy reports whether cmd is the .NET Aspire Developer Control Plane
@@ -50,6 +54,26 @@ func appRuntime(command string, appPort int, r appProcResolver) (runtime string,
 		return "dotnet", true
 	}
 	return rt, false
+}
+
+// daprdUnderDCP reports whether daprd's parent, or its grandparent, is the
+// Aspire DCP. The CommunityToolkit Dapr integration has DCP start the `dapr`
+// CLI, which starts daprd, so DCP is usually the grandparent; a plain
+// `dapr run` from a terminal has a shell there instead. This recognises Aspire
+// apps with a fixed port, which have no DCP proxy on the app port.
+func daprdUnderDCP(daprdPID int, r appProcResolver) bool {
+	if r == nil || daprdPID == 0 {
+		return false
+	}
+	if cmd, ok := r.ParentCommand(daprdPID); ok && isAspireProxy(cmd) {
+		return true
+	}
+	parent, ok := r.ParentPID(daprdPID)
+	if !ok || parent == 0 {
+		return false
+	}
+	cmd, ok := r.ParentCommand(parent)
+	return ok && isAspireProxy(cmd)
 }
 
 // gopsutilResolver is the default appProcResolver, backed by gopsutil.
@@ -91,6 +115,34 @@ func (gopsutilResolver) PIDForPort(port int) (int, bool) {
 		}
 	}
 	return 0, false
+}
+
+func (gopsutilResolver) ParentPID(pid int) (int, bool) {
+	p, err := gproc.NewProcess(int32(pid))
+	if err != nil {
+		return 0, false
+	}
+	pp, err := p.Ppid()
+	if err != nil || pp == 0 {
+		return 0, false
+	}
+	return int(pp), true
+}
+
+func (g gopsutilResolver) ParentCommand(pid int) (string, bool) {
+	pp, ok := g.ParentPID(pid)
+	if !ok {
+		return "", false
+	}
+	p, err := gproc.NewProcess(int32(pp))
+	if err != nil {
+		return "", false
+	}
+	cmd, err := p.Cmdline()
+	if err != nil || cmd == "" {
+		return "", false
+	}
+	return cmd, true
 }
 
 // gopsutilProcStart resolves a process's start time from its PID.
