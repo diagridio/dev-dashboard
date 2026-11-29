@@ -165,8 +165,10 @@ automatic browser opening.
 
 When the dashboard runs as a container in aspire mode, a state-store address on `localhost`,
 `127.0.0.1` or `::1` (as a host `daprd` loads it) is dialled at `host.docker.internal` on the same
-port, so the component the sidecars use works unchanged; on Linux, run the container with
-`--add-host host.docker.internal:host-gateway`.
+port, so the component the sidecars use works unchanged. On Linux, `host.docker.internal` needs
+mapping to the host gateway: the dashboard-aspire integration adds
+`--add-host host.docker.internal:host-gateway` itself; add that flag yourself only when you run
+the container another way (for example with `docker run`).
 
 **Try it:**
 

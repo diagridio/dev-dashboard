@@ -60,6 +60,9 @@ public sealed record ContainerLaunchMode : DiagridDashboardLaunchMode
             .WithBindMount(configuration.ComponentsPath, DefaultContainerComponentsPath)
             .WithEnvironment("DEVDASHBOARD_STATESTORE_FILE", $"{DefaultContainerComponentsPath}/{configuration.ComponentFile}")
             .WithEnvironment("DEVDASHBOARD_MODE", "aspire")
+            // note: the per-app addresses point at host.docker.internal. Docker Desktop resolves it by itself; on Linux
+            // the container needs this mapping to the host gateway.
+            .WithContainerRuntimeArgs("--add-host", "host.docker.internal:host-gateway")
             // note: DEVDASHBOARD_APP_COUNT and the per-app block are owned by DaprSidecarDiscovery, so both launch modes stay out of it.
         ;
 

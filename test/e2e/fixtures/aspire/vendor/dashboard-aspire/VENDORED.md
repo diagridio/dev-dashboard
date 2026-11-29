@@ -4,7 +4,7 @@
 Dev Dashboard, taken from:
 
 - Repo: https://github.com/diagrid-labs/dashboard-aspire
-- Commit: `feef0e3` (branch `dev-939-dashboard-contract`)
+- Commit: `daff2bd` (branch `dev-939-dashboard-contract`)
 
 `TestAspireDiscovery` (`test/e2e/aspire_e2e_test.go`) uses it in the
 `integration-container` and `integration-executable` variants. The fixed

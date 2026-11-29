@@ -117,7 +117,9 @@ switch (variant)
     {
         // The dashboard image built from this branch (the published image
         // predates the contract it is tested against).
-        var dashboard = builder.AddDiagridDashboard("dashboard",
+        // The integration maps host.docker.internal to the host gateway, so
+        // the container reaches the test's Redis on Linux too.
+        builder.AddDiagridDashboard("dashboard",
             new DiagridDashboardConfiguration
             {
                 // The component the sidecars load (redisHost 127.0.0.1): the
@@ -128,10 +130,6 @@ switch (variant)
                 Port = dashPort,
             },
             new ContainerLaunchMode { Image = Required("DASH_IMAGE"), Version = Required("DASH_IMAGE_TAG") });
-        // host.docker.internal is Docker Desktop's name for the host; on Linux
-        // the container needs it mapped to reach the test's Redis.
-        ((IResourceBuilder<ContainerResource>)dashboard)
-            .WithContainerRuntimeArgs("--add-host", "host.docker.internal:host-gateway");
         break;
     }
     case "integration-executable":
