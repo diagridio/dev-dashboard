@@ -1,6 +1,6 @@
 import type { WorkflowHistoryEvent } from '../types/workflow'
 import type { PairInfo } from './pairing'
-import { formatDateTime, formatDuration } from './wallclock'
+import { formatDateTime, formatWholeSeconds } from './wallclock'
 
 export type OpenItemKind =
   | 'activity'
@@ -69,6 +69,30 @@ export function openItems(
   return items
 }
 
+/**
+ * When the turn that created `event` started. durabletask sets a timer's fireAt
+ * from the turn's OrchestratorStarted time, but stamps TimerCreated a little later,
+ * so the timeout is measured from the nearest OrchestratorStarted at or before the
+ * event. Falls back to the event's own timestamp.
+ */
+function turnStart(event: WorkflowHistoryEvent, ascending: WorkflowHistoryEvent[]): string {
+  const at = ascending.indexOf(event)
+  if (at >= 0) {
+    for (let i = at - 1; i >= 0; i--) {
+      if (ascending[i].type === 'OrchestratorStarted') return ascending[i].timestamp
+    }
+    return event.timestamp
+  }
+  const ts = Date.parse(event.timestamp)
+  let best: string | undefined
+  for (const e of ascending) {
+    if (e.type !== 'OrchestratorStarted') continue
+    const t = Date.parse(e.timestamp)
+    if (t <= ts && (best === undefined || t >= Date.parse(best))) best = e.timestamp
+  }
+  return best ?? event.timestamp
+}
+
 /** Human label for a TimerCreated row, or null for any other event. */
 export function timerLabel(
   event: WorkflowHistoryEvent,
@@ -81,8 +105,8 @@ export function timerLabel(
     const name = origin?.eventName ?? event.name
     const head = name ? `wait for event ${name}` : 'wait for event'
     if (!event.fireAt) return `${head} · no timeout`
-    const ms = new Date(event.fireAt).getTime() - new Date(event.timestamp).getTime()
-    return `${head} · timeout ${formatDuration(ms)}`
+    const ms = Date.parse(event.fireAt) - Date.parse(turnStart(event, ascending))
+    return `${head} · timeout ${formatWholeSeconds(ms, 'round')}`
   }
   if (kind === 'activityRetry' || kind === 'childWorkflowRetry') {
     const name = retriedName(event, ascending)

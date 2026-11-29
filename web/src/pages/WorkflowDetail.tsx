@@ -5,7 +5,14 @@ import { useApps } from '../hooks/useApps'
 import { useRemoveWorkflows } from '../hooks/useWorkflowRemoval'
 import { StatusPill } from '../components/StatusPill'
 import { ConfirmRemoveDialog } from '../components/ConfirmRemoveDialog'
-import { elapsed, elapsedTenths, formatOffset, formatDateTime, formatDuration } from '../lib/wallclock'
+import {
+  elapsed,
+  elapsedTenths,
+  formatOffset,
+  formatDateTime,
+  formatDuration,
+  formatWholeSeconds,
+} from '../lib/wallclock'
 import { CodeBlock } from '../components/CodeBlock'
 import { PayloadView } from '../components/PayloadView'
 import { useToast, type ToastHandle } from '../lib/toast'
@@ -141,7 +148,9 @@ export function EventRow({
     if (pair.partnerIndex === null) {
       // Running (start with no completion yet) or orphan completion.
       const arrow = pair.role === 'end' ? ' ↑' : ''
-      const since = isOpen ? formatDuration((now ?? Date.now()) - new Date(openSince).getTime()) : ''
+      const since = isOpen
+        ? formatWholeSeconds(Math.max(0, (now ?? Date.now()) - new Date(openSince).getTime()), 'floor')
+        : ''
       return (
         <span
           className="pairchip pending"

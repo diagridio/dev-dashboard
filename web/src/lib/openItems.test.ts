@@ -114,6 +114,27 @@ describe('timerLabel', () => {
     expect(timerLabel(e, [e])).toBe('wait for event approve · timeout 10m 00s')
   })
 
+  it('measures the timeout from the turn\'s OrchestratorStarted, not the TimerCreated stamp', () => {
+    const started = ev('OrchestratorStarted', -1, 0)
+    const e = ev('TimerCreated', 1, 250, {
+      timerOrigin: { kind: 'externalEvent', eventName: 'approve' },
+      fireAt: iso(600000),
+    })
+    expect(timerLabel(e, [started, e])).toBe('wait for event approve · timeout 10m 00s')
+  })
+
+  it('uses the nearest earlier OrchestratorStarted when there are several turns', () => {
+    const asc = [
+      ev('OrchestratorStarted', -1, 0),
+      ev('OrchestratorStarted', -1, 5000),
+      ev('TimerCreated', 1, 5700, {
+        timerOrigin: { kind: 'externalEvent', eventName: 'approve' },
+        fireAt: iso(5000 + 30000),
+      }),
+    ]
+    expect(timerLabel(asc[2], asc)).toBe('wait for event approve · timeout 30s')
+  })
+
   it('labels an external event without a timeout', () => {
     const e = waitTimer({})
     expect(timerLabel(e, [e])).toBe('wait for event approve · no timeout')

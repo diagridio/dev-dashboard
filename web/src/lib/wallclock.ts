@@ -62,6 +62,13 @@ export function formatDateTime(ts: string | undefined): string | undefined {
   return parts && `${parts.date} - ${parts.time}`
 }
 
+/** Render whole seconds as "12s" (<1min) or "1m 05s" (>=1min). */
+function wholeSecs(secs: number): string {
+  if (secs < 60) return `${secs}s`
+  const m = Math.floor(secs / 60)
+  return `${m}m ${String(secs % 60).padStart(2, '0')}s`
+}
+
 /**
  * Format a millisecond duration compactly: "340ms" (<1s), "1.2s" (<10s),
  * "12s" (<1min), "1m 05s" (>=1min). Returns '' for NaN or negative input.
@@ -69,11 +76,17 @@ export function formatDateTime(ts: string | undefined): string | undefined {
 export function formatDuration(ms: number): string {
   if (!Number.isFinite(ms) || ms < 0) return ''
   if (ms < 1000) return `${Math.round(ms)}ms`
-  const totalSecs = ms / 1000
-  if (totalSecs < 60) {
-    return totalSecs < 10 ? `${totalSecs.toFixed(1)}s` : `${Math.round(totalSecs)}s`
-  }
-  const m = Math.floor(totalSecs / 60)
-  const s = Math.round(totalSecs % 60)
-  return `${m}m ${String(s).padStart(2, '0')}s`
+  if (ms < 10000) return `${(ms / 1000).toFixed(1)}s`
+  return wholeSecs(Math.round(ms / 1000))
+}
+
+/**
+ * Format a millisecond duration in whole seconds only ("9s", "1m 05s"), for
+ * ticking values: 'ceil' for countdowns (never "0s" before the moment),
+ * 'floor' for elapsed times, 'round' for fixed spans. Returns '' for NaN or
+ * negative input.
+ */
+export function formatWholeSeconds(ms: number, mode: 'ceil' | 'floor' | 'round'): string {
+  if (!Number.isFinite(ms) || ms < 0) return ''
+  return wholeSecs(Math[mode](ms / 1000))
 }

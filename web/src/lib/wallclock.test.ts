@@ -1,5 +1,12 @@
 import { describe, it, expect } from 'vitest'
-import { elapsed, elapsedTenths, formatOffset, formatDateTime, formatDuration } from './wallclock'
+import {
+  elapsed,
+  elapsedTenths,
+  formatOffset,
+  formatDateTime,
+  formatDuration,
+  formatWholeSeconds,
+} from './wallclock'
 
 describe('elapsed', () => {
   it('formats mm:ss between created and now', () => {
@@ -94,8 +101,36 @@ describe('formatDuration', () => {
     expect(formatDuration(65000)).toBe('1m 05s')
     expect(formatDuration(600000)).toBe('10m 00s')
   })
+  it('rounds total seconds before splitting into minutes and seconds', () => {
+    expect(formatDuration(119600)).toBe('2m 00s')
+    expect(formatDuration(599950)).toBe('10m 00s')
+    expect(formatDuration(59600)).toBe('1m 00s')
+    expect(formatDuration(64400)).toBe('1m 04s')
+  })
   it('returns empty string for invalid input', () => {
     expect(formatDuration(NaN)).toBe('')
     expect(formatDuration(-5)).toBe('')
+  })
+})
+
+describe('formatWholeSeconds', () => {
+  it('rounds up in ceil mode, so a countdown never shows 0s', () => {
+    expect(formatWholeSeconds(9400, 'ceil')).toBe('10s')
+    expect(formatWholeSeconds(1, 'ceil')).toBe('1s')
+    expect(formatWholeSeconds(59001, 'ceil')).toBe('1m 00s')
+    expect(formatWholeSeconds(599950, 'ceil')).toBe('10m 00s')
+  })
+  it('rounds down in floor mode, for elapsed times', () => {
+    expect(formatWholeSeconds(0, 'floor')).toBe('0s')
+    expect(formatWholeSeconds(9900, 'floor')).toBe('9s')
+    expect(formatWholeSeconds(64999, 'floor')).toBe('1m 04s')
+  })
+  it('rounds to the nearest second in round mode', () => {
+    expect(formatWholeSeconds(599750, 'round')).toBe('10m 00s')
+    expect(formatWholeSeconds(5400, 'round')).toBe('5s')
+  })
+  it('returns empty string for invalid input', () => {
+    expect(formatWholeSeconds(NaN, 'floor')).toBe('')
+    expect(formatWholeSeconds(-5, 'ceil')).toBe('')
   })
 })

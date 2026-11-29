@@ -2,7 +2,7 @@ import type { JSX } from 'react'
 import { Link } from 'react-router-dom'
 import type { OpenItem } from '../lib/openItems'
 import { eventAnchorId } from '../lib/eventOrder'
-import { formatDateTime, formatDuration } from '../lib/wallclock'
+import { formatDateTime, formatWholeSeconds } from '../lib/wallclock'
 import type { WorkflowStatus } from '../types/workflow'
 
 const MAX_CHIPS = 4
@@ -10,11 +10,11 @@ const MAX_CHIPS = 4
 const EMPTY_MESSAGE =
   "Nothing scheduled. Apps on an SDK older than Dapr 1.18 don't record which external event a workflow waits for."
 
-/** `<prefix><duration>` until `fireAt`, or `due` once that moment has passed. */
+/** `<prefix><whole seconds, rounded up>` until `fireAt`, or `due` once that moment has passed. */
 function countdown(prefix: string, fireAt: string | undefined, now: number): string {
   const ms = fireAt ? Date.parse(fireAt) - now : NaN
   if (Number.isNaN(ms)) return ''
-  return ms <= 0 ? 'due' : `${prefix}${formatDuration(ms)}`
+  return ms <= 0 ? 'due' : `${prefix}${formatWholeSeconds(ms, 'ceil')}`
 }
 
 const join = (...parts: (string | undefined)[]) => parts.filter(Boolean).join(' ')
@@ -30,7 +30,7 @@ function chipText(item: OpenItem, now: number): { head: string; tail: string } {
     case 'activity':
       return {
         head: join('activity', item.name),
-        tail: `running ${formatDuration(Math.max(0, now - Date.parse(item.startedAt)))}`,
+        tail: `running ${formatWholeSeconds(Math.max(0, now - Date.parse(item.startedAt)), 'floor')}`,
       }
     case 'childWorkflow':
       return { head: join('child workflow', item.name), tail: item.childInstanceId ?? '' }

@@ -1106,6 +1106,25 @@ describe('EventRow', () => {
     expect(container.querySelector('.ev')).toHaveClass('open')
   })
 
+  it('shows whole seconds, rounded down, on a ticking open chip', () => {
+    const now = Date.parse('2026-06-28T10:02:00.000Z')
+    const openSince = new Date(now - 9_900).toISOString()
+    const { container } = render(
+      <EventRow
+        event={{ type: 'TaskScheduled', sequenceId: 3, timestamp: openSince, name: 'ChargeCard' }}
+        createdAt={createdAt}
+        isNewest={false}
+        toast={stubToast}
+        anchorId="event-1"
+        appId="order"
+        pair={{ pairId: 3, role: 'start', partnerIndex: null, durationMs: null }}
+        openSince={openSince}
+        now={now}
+      />,
+    )
+    expect(container.querySelector('.pairchip')).toHaveTextContent(/^#3 · 9s$/)
+  })
+
   it('shows no elapsed time and no open class without openSince', () => {
     const { container } = render(
       <EventRow
@@ -1579,6 +1598,37 @@ describe('WorkflowDetail — Waiting on', () => {
     expect(chips(field)).toHaveLength(4)
     const more = within(field).getByRole('link', { name: '+2 more' })
     expect(more).toHaveAttribute('href', '#event-5')
+  })
+
+  it('rounds countdowns up to whole seconds', async () => {
+    serve([
+      {
+        sequenceId: 0, timestamp: at(-1_000), type: 'TimerCreated', name: 'nap',
+        timerOrigin: { kind: 'createTimer' }, fireAt: at(9_400),
+      },
+    ])
+    renderDetail()
+    const [chip] = chips(await waitingField())
+    expect(chip).toHaveTextContent(/^timer nap · fires in 10s$/)
+  })
+
+  it('rounds a just-due countdown up to 1s, not 0s', async () => {
+    serve([
+      {
+        sequenceId: 0, timestamp: at(-1_000), type: 'TimerCreated', name: 'nap',
+        timerOrigin: { kind: 'createTimer' }, fireAt: at(300),
+      },
+    ])
+    renderDetail()
+    const [chip] = chips(await waitingField())
+    expect(chip).toHaveTextContent(/^timer nap · fires in 1s$/)
+  })
+
+  it('rounds activity elapsed time down to whole seconds', async () => {
+    serve([{ sequenceId: 0, timestamp: at(-9_900), type: 'TaskScheduled', name: 'ChargeCard' }])
+    renderDetail()
+    const [chip] = chips(await waitingField())
+    expect(chip).toHaveTextContent(/^activity ChargeCard · running 9s$/)
   })
 
   it("links an external-event wait's chip to its EventRaised row and shows the waited duration", async () => {
