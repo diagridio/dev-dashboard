@@ -1125,6 +1125,43 @@ describe('EventRow', () => {
     expect(container.querySelector('.pairchip')).toHaveTextContent(/^#3 · 9s$/)
   })
 
+  it("hides the name on a wait timer named after its event, keeping the timer label", () => {
+    const { container } = render(
+      <EventRow
+        event={{
+          type: 'TimerCreated', sequenceId: 1, timestamp: createdAt, name: 'approve',
+          timerOrigin: { kind: 'externalEvent', eventName: 'Approve' },
+        }}
+        createdAt={createdAt}
+        isNewest={false}
+        toast={stubToast}
+        anchorId="event-1"
+        appId="order"
+        timerText="wait for event Approve · no timeout"
+      />,
+    )
+    expect(container.querySelector('.evname')).toBeNull()
+    expect(container.querySelector('.evtimer')).toHaveTextContent('wait for event Approve · no timeout')
+  })
+
+  it('keeps the name on a wait timer whose name differs from its event', () => {
+    const { container } = render(
+      <EventRow
+        event={{
+          type: 'TimerCreated', sequenceId: 1, timestamp: createdAt, name: 'approval-timeout',
+          timerOrigin: { kind: 'externalEvent', eventName: 'approve' },
+        }}
+        createdAt={createdAt}
+        isNewest={false}
+        toast={stubToast}
+        anchorId="event-1"
+        appId="order"
+        timerText="wait for event approve · no timeout"
+      />,
+    )
+    expect(container.querySelector('.evname')).toHaveTextContent('approval-timeout')
+  })
+
   it('shows no elapsed time and no open class without openSince', () => {
     const { container } = render(
       <EventRow

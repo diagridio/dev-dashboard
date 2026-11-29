@@ -187,6 +187,12 @@ export function EventRow({
     ) : null
 
   const timerSpan = timerText ? <span className="evtimer muted">{timerText}</span> : null
+  // Go names an external-event wait's timer after the event, and the timer label
+  // already says "wait for event <name>", so don't show the name twice.
+  const waitEventName = event.type === 'TimerCreated' ? event.timerOrigin?.eventName : undefined
+  const nameRepeated =
+    !!event.name && !!waitEventName && waitEventName.toUpperCase() === event.name.toUpperCase()
+  const nameSpan = event.name && !nameRepeated ? <span className="evname">{event.name}</span> : null
 
   const failure: WorkflowFailureDetails | undefined = event.failureDetails
   const hasDetails = !!(event.input || event.output || failure)
@@ -220,11 +226,11 @@ export function EventRow({
               <span className="evtype">{event.type}</span>
               {timerText ? (
                 <span className="evnamecell">
-                  {event.name && <span className="evname">{event.name}</span>}
+                  {nameSpan}
                   {timerSpan}
                 </span>
               ) : (
-                event.name && <span className="evname">{event.name}</span>
+                nameSpan
               )}
               {tagCell}
               <button
@@ -279,7 +285,7 @@ export function EventRow({
               <span className="caretspace" aria-hidden="true">▸</span>
               <span className="evtype">{event.type}</span>
               <div className="evnamecell">
-                {event.name && <span className="evname">{event.name}</span>}
+                {nameSpan}
                 {timerSpan}
                 {/* Child instance link. The event carries no appId, so we assume the
                     parent's app (correct for same-app sub-orchestrations). */}
