@@ -9,6 +9,7 @@ import { routes } from './router'
 import { QueryProvider, makeQueryClient } from './lib/query'
 import { RefreshProvider } from './lib/refresh'
 import { ConnectionContext } from './lib/connection'
+import { getCapabilities } from './lib/capabilities'
 import { trackAction, trackView } from './lib/telemetry'
 
 vi.mock('./lib/telemetry', () => ({ trackAction: vi.fn(), trackView: vi.fn(), setTelemetryContext: vi.fn(), trackError: vi.fn() }))
@@ -69,6 +70,18 @@ describe('App shell', () => {
     localStorage.removeItem('devdash.sidebarCollapsed')
   })
 
+  it('starts with the Resources sidebar collapsed when resourcesCollapsed is set, and the toggle expands it', () => {
+    window.__DASH_CAPABILITIES__ = { ...getCapabilities(), resourcesCollapsed: true }
+    try {
+      const { container } = renderApp()
+      expect(container.querySelector('.app')).toHaveClass('collapsed')
+      fireEvent.click(screen.getByRole('button', { name: 'Expand sidebar' }))
+      expect(container.querySelector('.app')).not.toHaveClass('collapsed')
+    } finally {
+      delete window.__DASH_CAPABILITIES__
+    }
+  })
+
   it('renders TopNav', () => {
     renderApp()
     // Nav links are present
@@ -87,6 +100,16 @@ describe('App shell', () => {
     renderApp()
     // The old footer had role="contentinfo" (<footer>)
     expect(screen.queryByRole('contentinfo')).not.toBeInTheDocument()
+  })
+
+  // The shared toast takes its colours from the theme tokens on .app, so it
+  // must render inside .app (a toast outside it gets a transparent background).
+  it('renders exactly one toast, inside .app', async () => {
+    const { container } = renderApp('/')
+    await screen.findByRole('main')
+    const toasts = document.querySelectorAll('.toast')
+    expect(toasts).toHaveLength(1)
+    expect(container.querySelector('.app')?.contains(toasts[0])).toBe(true)
   })
 
   it('renders .app root with data-theme attribute', () => {
@@ -286,6 +309,20 @@ describe('App promotion banner', () => {
   it('shows the promotion banner on the Applications page', async () => {
     renderApp('/')
     expect(await screen.findByRole('complementary', { name: 'Promotion' })).toHaveTextContent('Advent of Workflow')
+  })
+
+  it('hides the promotion banner when hidePromotion is set, even if /api/news returns one', async () => {
+    window.__DASH_CAPABILITIES__ = { ...getCapabilities(), hidePromotion: true }
+    try {
+      renderApp('/')
+      await vi.waitFor(() => expect(newsHits).toBeGreaterThan(0))
+      // Let the response settle into the query cache and re-render.
+      await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
+      expect(screen.queryByRole('complementary', { name: 'Promotion' })).toBeNull()
+      expect(document.querySelector('aside.promo')).toBeNull()
+    } finally {
+      delete window.__DASH_CAPABILITIES__
+    }
   })
 
   it('does not show the promotion banner on /replay', async () => {

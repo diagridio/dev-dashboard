@@ -241,7 +241,7 @@ func TestStateStoresEndpoint(t *testing.T) {
 	stores := fakeStoreRegistry{stores: []StoreInfo{
 		{ID: "statestore-auto", Name: "statestore", Type: "state.redis", Source: "auto", Active: true, Connection: "localhost:6379"},
 	}}
-	h := apiRouter(version.Info{}, nil, nil, nil, newFakeBackend(fakeWF{}), nil, stores, fakeResources{}, fakeNews{}, nil, fakeUpdateCheck{}, nil, FullCapabilities())
+	h := apiRouter(version.Info{}, nil, nil, nil, newFakeBackend(fakeWF{}), nil, stores, fakeResources{}, fakeNews{}, nil, fakeUpdateCheck{}, nil, nil, FullCapabilities())
 	res, body := get(t, h, "/statestores")
 	require.Equal(t, http.StatusOK, res.StatusCode)
 	require.Contains(t, body, `"name":"statestore"`)
@@ -252,7 +252,7 @@ func TestStateStoresEndpoint(t *testing.T) {
 }
 
 func TestStateStoresNilRegistry(t *testing.T) {
-	h := apiRouter(version.Info{}, nil, nil, nil, newFakeBackend(fakeWF{}), nil, nil, fakeResources{}, fakeNews{}, nil, fakeUpdateCheck{}, nil, FullCapabilities())
+	h := apiRouter(version.Info{}, nil, nil, nil, newFakeBackend(fakeWF{}), nil, nil, fakeResources{}, fakeNews{}, nil, fakeUpdateCheck{}, nil, nil, FullCapabilities())
 	res, body := get(t, h, "/statestores")
 	require.Equal(t, http.StatusOK, res.StatusCode)
 	require.Contains(t, body, `[]`)
@@ -290,7 +290,7 @@ func (f *fakeBackend) ServiceFor(store string) (workflow.Service, WorkflowRemove
 }
 
 func TestWorkflowsListUnreachableStore(t *testing.T) {
-	unreachable := workflow.NewUnreachableService("statestore", "localhost:16379")
+	unreachable := workflow.NewUnreachableService("statestore", "localhost:16379", nil)
 	h := workflowsRouter(newFakeBackend(unreachable), nil)
 
 	res, body := get(t, h, "/")
@@ -339,7 +339,7 @@ func TestParseListQueryLimitClamped(t *testing.T) {
 }
 
 func TestWorkflowsStatsUnreachableStore(t *testing.T) {
-	unreachable := workflow.NewUnreachableService("statestore", "localhost:16379")
+	unreachable := workflow.NewUnreachableService("statestore", "localhost:16379", nil)
 	h := workflowsRouter(newFakeBackend(unreachable), nil)
 
 	res, body := get(t, h, "/stats")
@@ -348,7 +348,7 @@ func TestWorkflowsStatsUnreachableStore(t *testing.T) {
 }
 
 func TestWorkflowDetailUnreachableStore(t *testing.T) {
-	unreachable := workflow.NewUnreachableService("statestore", "localhost:16379")
+	unreachable := workflow.NewUnreachableService("statestore", "localhost:16379", nil)
 	h := workflowsRouter(newFakeBackend(unreachable), nil)
 
 	res, body := get(t, h, "/order/abc")

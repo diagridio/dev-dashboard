@@ -4,8 +4,11 @@
 # compose network, with no Docker socket. Used with:
 #   docker compose -f docker-compose.yaml -f dashboard.yaml up
 #
+# The test runs it with the "actors" profile, so actorapp (the docs layout:
+# the app owns the network namespace and daprd joins it) is always app 1.
+#
 # Knobs (set by the test):
-#   E2E_DASH_APP_COUNT          1, or 2 with the "dataref" profile (Dapr 1.19+)
+#   E2E_DASH_APP_COUNT          2, or 3 with the "dataref" profile (Dapr 1.19+)
 #   E2E_DASH_STATESTORE_FILE    empty (sidecar-only workflows) or
 #                               /components/statestore.yaml (store mounted)
 services:
@@ -17,15 +20,21 @@ services:
     environment:
       # The image bakes in DEVDASHBOARD_MODE=aspire; compose users override it.
       DEVDASHBOARD_MODE: compose
-      DEVDASHBOARD_APP_COUNT: "${E2E_DASH_APP_COUNT:-1}"
+      DEVDASHBOARD_APP_COUNT: "${E2E_DASH_APP_COUNT:-2}"
       # daprd owns the shared network namespace (wfapp joins it), so the
       # sidecar is addressed by daprd's service name. The gRPC address is
       # derived as daprd:50001.
       DEVDASHBOARD_APP_0_ID: wfapp
       DEVDASHBOARD_APP_0_DAPR_HTTP: http://daprd:3500
-      # Only read when E2E_DASH_APP_COUNT is 2.
-      DEVDASHBOARD_APP_1_ID: datarefapp
-      DEVDASHBOARD_APP_1_DAPR_HTTP: http://daprd-dataref:3500
+      # actorapp owns the namespace daprd-actors joins, so its sidecar is
+      # addressed by the app's service name. No _APP_ADDR: the dashboard
+      # dials the sidecar's host with the app port (actorapp:6006) for the
+      # app's actor config.
+      DEVDASHBOARD_APP_1_ID: actorapp
+      DEVDASHBOARD_APP_1_DAPR_HTTP: http://actorapp:3500
+      # Only read when E2E_DASH_APP_COUNT is 3.
+      DEVDASHBOARD_APP_2_ID: datarefapp
+      DEVDASHBOARD_APP_2_DAPR_HTTP: http://daprd-dataref:3500
       DEVDASHBOARD_RESOURCES_PATH: /components:/components-dataref
       DEVDASHBOARD_STATESTORE_FILE: "${E2E_DASH_STATESTORE_FILE:-}"
       DEVDASHBOARD_TELEMETRY_OPTOUT: "true"

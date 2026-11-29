@@ -3,6 +3,7 @@ package discovery
 import (
 	"encoding/json"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -30,6 +31,9 @@ type composeContainer struct {
 	Ports     map[int]int       // container tcp port -> published host port
 	Mounts    map[string]string // container destination -> host source (bind only)
 
+	NetworkMode string   // raw HostConfig.NetworkMode, e.g. "container:<id>", "bridge"
+	Aliases     []string // network aliases and DNS names across all networks, deduplicated
+
 	Env         []string // Config.Env — carries base-image markers like DOTNET_VERSION
 	ConfigFiles string   // host path(s) of the compose file(s), comma-separated
 	WorkingDir  string   // host project dir; base for relative build contexts
@@ -50,10 +54,17 @@ type rawComposeContainer struct {
 		Cmd        []string          `json:"Cmd"`
 		Env        []string          `json:"Env"`
 	} `json:"Config"`
+	HostConfig struct {
+		NetworkMode string `json:"NetworkMode"`
+	} `json:"HostConfig"`
 	NetworkSettings struct {
 		Ports map[string][]struct {
 			HostPort string `json:"HostPort"`
 		} `json:"Ports"`
+		Networks map[string]struct {
+			Aliases  []string `json:"Aliases"`
+			DNSNames []string `json:"DNSNames"`
+		} `json:"Networks"`
 	} `json:"NetworkSettings"`
 	Mounts []struct {
 		Type        string `json:"Type"`
@@ -83,6 +94,7 @@ func parseInspectContainers(data []byte) ([]composeContainer, error) {
 			Ports:   map[int]int{},
 			Mounts:  map[string]string{},
 
+			NetworkMode: r.HostConfig.NetworkMode,
 			Env:         r.Config.Env,
 			ConfigFiles: r.Config.Labels[labelComposeConfigFiles],
 			WorkingDir:  r.Config.Labels[labelComposeWorkingDir],
@@ -99,6 +111,21 @@ func parseInspectContainers(data []byte) ([]composeContainer, error) {
 				continue
 			}
 			c.Ports[cp] = hp
+		}
+		netNames := make([]string, 0, len(r.NetworkSettings.Networks))
+		for n := range r.NetworkSettings.Networks {
+			netNames = append(netNames, n)
+		}
+		sort.Strings(netNames)
+		seen := map[string]bool{}
+		for _, n := range netNames {
+			net := r.NetworkSettings.Networks[n]
+			for _, a := range append(append([]string{}, net.Aliases...), net.DNSNames...) {
+				if a != "" && !seen[a] {
+					seen[a] = true
+					c.Aliases = append(c.Aliases, a)
+				}
+			}
 		}
 		for _, m := range r.Mounts {
 			if m.Type == "bind" {

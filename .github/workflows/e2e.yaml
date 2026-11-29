@@ -49,7 +49,7 @@ jobs:
       # Resolve the latest stable runtime, Dapr.Workflow (.NET SDK) and go-sdk
       # release for this minor line. The fixtures read DAPR_RUNTIME_VERSION
       # (compose images, testcontainers images), DAPR_DOTNET_SDK_VERSION (Aspire
-      # OrderService) and GO_SDK_VERSION (wfapp image build arg); on 1.19+ the
+      # OrderService and ActorService) and GO_SDK_VERSION (wfapp image build arg); on 1.19+ the
       # compose test also enables the workflow data-reference scenario;
       # `dapr init` below uses the runtime version too, so the Aspire sidecar,
       # placement and scheduler match the SDK the fixture is built against.
@@ -66,7 +66,7 @@ jobs:
             sed -e 's/^runtime=/DAPR_RUNTIME_VERSION=/' -e 's/^dotnet_sdk=/DAPR_DOTNET_SDK_VERSION=/' \
                 -e 's/^go_sdk=/GO_SDK_VERSION=/' >> "$GITHUB_ENV"
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         if: steps.gate.outputs.run == 'true'
         with:
           go-version-file: go.mod
@@ -82,12 +82,16 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
+      # aspire needs `dapr init` for its sidecars, and TestActorAssertDaprRun
+      # (run in that job) for `dapr run`. testcontainers needs it for the
+      # dapr init Redis on localhost:6379 and its ~/.dapr/components
+      # statestore, the same-named store the actor check must not read from.
       - name: Install Dapr CLI
-        if: steps.gate.outputs.run == 'true' && matrix.mode == 'aspire'
+        if: steps.gate.outputs.run == 'true' && (matrix.mode == 'aspire' || matrix.mode == 'testcontainers')
         run: wget -q https://raw.githubusercontent.com/dapr/cli/v1.19.0/install/install.sh -O - | /bin/bash -s 1.19.0
 
       - name: dapr init (full)
-        if: steps.gate.outputs.run == 'true' && matrix.mode == 'aspire'
+        if: steps.gate.outputs.run == 'true' && (matrix.mode == 'aspire' || matrix.mode == 'testcontainers')
         # Pin the runtime so the placement/scheduler containers and the daprd
         # the Aspire sidecar launches match the Dapr.Workflow SDK version the
         # fixture is built against (both resolved above). An unpinned `dapr init`
@@ -110,9 +114,11 @@ jobs:
           case "$MODE" in
             compose)        run='TestComposeDiscovery|TestComposeContainerPosture' ;;
             testcontainers) run=TestTestcontainersDiscovery ;;
-            aspire)         run=TestAspireDiscovery ;;
+            aspire)         run='TestAspireDiscovery|TestActorAssertDaprRun' ;;
           esac
-          # -count=1: the compose container test builds the dashboard image
-          # from the repo, which Go's test cache can't see, so never reuse a
-          # cached pass.
-          go test -count=1 -tags e2e -run "$run" -timeout 25m -v ./test/e2e/...
+          # -count=1: the compose container test and the aspire
+          # integration-container variant build the dashboard image from the
+          # repo, which Go's test cache can't see, so never reuse a cached pass.
+          # TestAspireDiscovery runs four AppHosts (one per variant) plus that
+          # image build, hence the longer timeout.
+          go test -count=1 -tags e2e -run "$run" -timeout 40m -v ./test/e2e/...

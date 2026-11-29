@@ -1,7 +1,7 @@
 // Command tcfixture starts a TestContainers session (redis + placement +
-// scheduler + daprd sidecar + wfapp) with the component YAML copied into the
-// daprd container, schedules a workflow, prints markers, and blocks until
-// signalled. Used only by the e2e test; the dashboard scans the running
+// scheduler + daprd sidecar + wfapp, and a second daprd sidecar + actorapp)
+// with the component YAML copied into each daprd container, schedules a
+// workflow, seeds actors, prints markers, and blocks until signalled. Used only by the e2e test; the dashboard scans the running
 // containers while this program is alive.
 //
 // The topology mirrors test/e2e/fixtures/compose/docker-compose.yaml (a
@@ -145,6 +145,61 @@ func main() {
 	})
 	must(err)
 
+	// actorapp's sidecar: the app runs in its own container, so daprd
+	// reaches it by alias (-app-channel-address) and the dashboard resolves
+	// that app address to actorapp's published port. No wait strategy: daprd
+	// waits for the app channel, and actorapp starts after it.
+	daprdActors, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
+		ContainerRequest: testcontainers.ContainerRequest{
+			Image:          "daprio/daprd:" + daprVersion,
+			Networks:       []string{net.Name},
+			NetworkAliases: map[string][]string{net.Name: {"daprd-actors"}},
+			Cmd: []string{
+				"./daprd",
+				"-app-id", "actorapp",
+				"-app-channel-address", "actorapp",
+				"-app-port", "6006",
+				"-dapr-http-port", "3500",
+				"-dapr-grpc-port", "50001",
+				"-resources-path", "/components",
+				"-placement-host-address", "placement:50005",
+				"-scheduler-host-address", "scheduler:50006",
+			},
+			Files: []testcontainers.ContainerFile{
+				{
+					Reader:            bytes.NewReader(comp),
+					ContainerFilePath: "/components/statestore.yaml",
+					FileMode:          0o644,
+				},
+			},
+			ExposedPorts: []string{"3500/tcp", "50001/tcp"},
+		},
+		Started: true,
+	})
+	must(err)
+
+	// actorapp container (built by the e2e test into image
+	// "tcfixture-actorapp"). Its SEED_COUNT is set by the test and differs
+	// from anything the dapr init Redis holds, so state read from the wrong
+	// store fails the test. Ready once it has seeded its actors.
+	actorapp, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
+		ContainerRequest: testcontainers.ContainerRequest{
+			Image:          "tcfixture-actorapp",
+			Networks:       []string{net.Name},
+			NetworkAliases: map[string][]string{net.Name: {"actorapp"}},
+			Env: map[string]string{
+				"APP_PORT":                    "6006",
+				"SEED_COUNT":                  envOr("ACTORAPP_SEED_COUNT", "1"),
+				"DAPR_GRPC_ENDPOINT":          "daprd-actors:50001",
+				"DAPR_CLIENT_TIMEOUT_SECONDS": "60",
+			},
+			ExposedPorts: []string{"6006/tcp"},
+			WaitingFor:   wait.ForLog("ACTORS_SEEDED").WithStartupTimeout(3 * time.Minute),
+		},
+		Started: true,
+	})
+	must(err)
+
 	fmt.Println("TCFIXTURE_READY")
 
 	// Block until signalled; the e2e test scans the containers meanwhile.
@@ -163,7 +218,7 @@ func main() {
 	// one stuck container doesn't block cleanup of the rest.
 	stopCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	for _, c := range []testcontainers.Container{wfapp, daprd, scheduler, placement, redisC} {
+	for _, c := range []testcontainers.Container{actorapp, daprdActors, wfapp, daprd, scheduler, placement, redisC} {
 		if err := c.Terminate(stopCtx); err != nil {
 			fmt.Fprintln(os.Stderr, "fixture cleanup: terminate container:", err)
 		}
