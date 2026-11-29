@@ -124,6 +124,16 @@ func reason(err error) *Unavailable {
 	return &Unavailable{Reason: err.Error()}
 }
 
+// reasonFor is reason for a failed sidecar gRPC call on in. When the dashboard
+// only guessed the gRPC address, an unreachable sidecar names the variable to set.
+func reasonFor(in discovery.Instance, err error) *Unavailable {
+	u := reason(err)
+	if in.DaprGRPCDerived && in.ContractPrefix != "" && u.Reason == ErrSidecarUnreachable.Error() {
+		u.Reason = fmt.Sprintf("%s: the dashboard guessed the sidecar gRPC address %s; set %s_DAPR_GRPC to host:port", u.Reason, in.GRPCAddr(), in.ContractPrefix)
+	}
+	return u
+}
+
 func applyConfig(row *TypeRow, cfg AppConfig, err error) {
 	if err != nil {
 		row.ConfigUnavailable = reason(err)
@@ -133,12 +143,12 @@ func applyConfig(row *TypeRow, cfg AppConfig, err error) {
 	row.Config = &tc
 }
 
-func applyReminders(row *TypeRow, rems []Scheduled, err error) {
+func applyReminders(row *TypeRow, in discovery.Instance, rems []Scheduled, err error) {
 	if row.Internal {
 		return
 	}
 	if err != nil {
-		row.RemindersUnavailable = reason(err)
+		row.RemindersUnavailable = reasonFor(in, err)
 		return
 	}
 	n := len(rems)
@@ -200,7 +210,7 @@ func (s *Service) List(ctx context.Context, appID string) ([]TypeRow, error) {
 		for j, a := range in.Actors {
 			row := newRow(in, a.Type, a.Count)
 			applyConfig(&row, cfgs[i].cfg, cfgs[i].err)
-			applyReminders(&row, rems[i][j].rems, rems[i][j].err)
+			applyReminders(&row, in, rems[i][j].rems, rems[i][j].err)
 			rows = append(rows, row)
 		}
 	}
@@ -319,7 +329,7 @@ func (s *Service) Type(ctx context.Context, key, actorType string) (TypeDetail, 
 	wg.Wait()
 
 	applyConfig(&d.TypeRow, cfg, cfgErr)
-	applyReminders(&d.TypeRow, rems, remErr)
+	applyReminders(&d.TypeRow, in, rems, remErr)
 	d.StateUnavailable = stateErr
 	d.Truncated = truncated
 	d.IDs = MergeIDs(IDsFromState(items, actorType), rems)
@@ -361,7 +371,7 @@ func (s *Service) Actor(ctx context.Context, key, actorType, actorID string) (Ac
 			defer wg.Done()
 			r, err := ListReminders(ctx, s.conns, in, actorType, &actorID)
 			if err != nil {
-				d.RemindersUnavailable = reason(err)
+				d.RemindersUnavailable = reasonFor(in, err)
 				return
 			}
 			d.Reminders = r
@@ -370,7 +380,7 @@ func (s *Service) Actor(ctx context.Context, key, actorType, actorID string) (Ac
 			defer wg.Done()
 			t, err := ListTimers(ctx, s.conns, in, actorType, actorID)
 			if err != nil {
-				d.TimersUnavailable = reason(err)
+				d.TimersUnavailable = reasonFor(in, err)
 				return
 			}
 			d.Timers = t

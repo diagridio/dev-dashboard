@@ -67,6 +67,9 @@ type ScanResult struct {
 	AppAddr string
 	// ContractPrefix is "DEVDASHBOARD_APP_<i>" for contract apps, "" otherwise.
 	ContractPrefix string
+	// DaprGRPCDerived is true when DaprGRPCAddr was guessed from the HTTP base
+	// URL (default port 50001) because the contract set no _DAPR_GRPC.
+	DaprGRPCDerived bool
 
 	// DaprHTTPBaseURL, when set (contract source: aspire or compose), replaces
 	// http://127.0.0.1:<HTTPPort> as the daprd HTTP endpoint for health,
@@ -217,7 +220,7 @@ func (s *service) enrich(ctx context.Context, r ScanResult) Instance {
 		Source: r.Source, ComposeProject: r.ComposeProject, ComposeService: r.ComposeService,
 		DaprdContainerID: r.DaprdContainerID, DaprdContainerName: r.DaprdContainerName,
 		AppContainerID: r.AppContainerID, AppContainerName: r.AppContainerName,
-		SidecarReachable: r.SidecarReachable, SidecarHint: r.SidecarHint, AppAddr: r.AppAddr, ContractPrefix: r.ContractPrefix,
+		SidecarReachable: r.SidecarReachable, SidecarHint: r.SidecarHint, AppAddr: r.AppAddr, ContractPrefix: r.ContractPrefix, DaprGRPCDerived: r.DaprGRPCDerived,
 		AppStatus: r.AppStatus, DaprdStatus: r.DaprdStatus,
 		DaprHTTPBaseURL: r.DaprHTTPBaseURL, DaprGRPCAddr: r.DaprGRPCAddr, DaprGRPCTLS: r.DaprGRPCTLS, Namespace: r.Namespace, Label: r.Label,
 		TestcontainersSession: r.TestcontainersSession,

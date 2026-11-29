@@ -537,6 +537,13 @@ the endpoint asks for TLS (`SidecarEndpoint.TLS`, from a contract app's
 system roots; TLS and plaintext connections to one address are cached separately
 (`ConnFor`), and binary-store reads use the same flag.
 
+`DEVDASHBOARD_APP_<i>_DAPR_GRPC` is not compose-only: aspire mode also dials it for actor
+reminders and timers. When it is unset the address is derived from `DAPR_HTTP` (port 50001),
+flagged `DaprGRPCDerived`, and an unreachable sidecar then names the variable to set (a
+standalone result for the same app lends its real gRPC port when the two collide).
+`DEVDASHBOARD_APP_<i>_APP_ADDR` (`host:port`) is where the dashboard reaches the app for
+`/dapr/config` (actor idle timeout, reentrancy); without it the config row names the variable.
+
 **To add a workflow field:** add it to the types (`types.go`) and extract it in
 `decode.go`. **To add a store backend:** add a case in `statestore.New` and satisfy the
 components-contrib `state.Store` (+ `KeysLiker`) interface.

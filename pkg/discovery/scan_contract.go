@@ -76,8 +76,10 @@ func NewContractScanner(getenv func(string) string, source string) (Scanner, err
 		}
 		grpcKey := fmt.Sprintf("DEVDASHBOARD_APP_%d_DAPR_GRPC", i)
 		grpcAddr := strings.TrimSpace(getenv(grpcKey))
+		grpcDerived := false
 		if grpcAddr == "" {
 			grpcAddr = deriveGRPCAddr(u)
+			grpcDerived = true
 		} else if err := validateHostPort(grpcAddr); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", grpcKey, err))
 			continue
@@ -115,6 +117,7 @@ func NewContractScanner(getenv func(string) string, source string) (Scanner, err
 			SidecarReachable: true,
 			AppAddr:          appAddr,
 			ContractPrefix:   fmt.Sprintf("DEVDASHBOARD_APP_%d", i),
+			DaprGRPCDerived:  grpcDerived,
 		})
 	}
 	if len(errs) > 0 {

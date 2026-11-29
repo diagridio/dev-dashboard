@@ -402,3 +402,24 @@ func TestContractAppAddr(t *testing.T) {
 		t.Fatalf("want error naming the variable, got %v", err)
 	}
 }
+
+func TestContractGRPCDerivedFlag(t *testing.T) {
+	for _, tc := range []struct {
+		grpc string
+		want bool
+	}{{"", true}, {"orders-dapr:50002", false}} {
+		scan, err := NewContractScanner(envFunc(map[string]string{
+			"DEVDASHBOARD_APP_COUNT":       "1",
+			"DEVDASHBOARD_APP_0_ID":        "orders",
+			"DEVDASHBOARD_APP_0_DAPR_HTTP": "http://orders-dapr:3500",
+			"DEVDASHBOARD_APP_0_DAPR_GRPC": tc.grpc,
+		}), SourceAspire)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, _ := scan()
+		if got[0].DaprGRPCDerived != tc.want {
+			t.Errorf("grpc %q: DaprGRPCDerived = %v, want %v", tc.grpc, got[0].DaprGRPCDerived, tc.want)
+		}
+	}
+}

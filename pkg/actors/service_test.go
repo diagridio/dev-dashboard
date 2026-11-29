@@ -19,6 +19,8 @@ import (
 	runtimev1pb "github.com/dapr/dapr/pkg/proto/runtime/v1"
 	"github.com/diagridio/dev-dashboard/pkg/discovery"
 	"github.com/diagridio/dev-dashboard/pkg/state"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 // svcSched is a gRPC sidecar fake with configurable reminders (per type).
@@ -418,5 +420,56 @@ func TestOpenStoreShowsHint(t *testing.T) {
 	}
 	if d.StateUnavailable == nil || !strings.Contains(d.StateUnavailable.Reason, "x") {
 		t.Fatalf("state reason: %+v", d.StateUnavailable)
+	}
+}
+
+func TestRemindersHintNamesGRPCVar(t *testing.T) {
+	derived := discovery.Instance{DaprGRPCDerived: true, ContractPrefix: "DEVDASHBOARD_APP_0", DaprGRPCAddr: "127.0.0.1:50001"}
+	plain := discovery.Instance{DaprGRPCAddr: "127.0.0.1:50001"}
+	unavailable := status.Error(codes.Unavailable, "connection refused")
+
+	var row TypeRow
+	applyReminders(&row, derived, nil, unavailable)
+	if row.RemindersUnavailable == nil || !strings.Contains(row.RemindersUnavailable.Reason, "DEVDASHBOARD_APP_0_DAPR_GRPC") {
+		t.Fatalf("derived: %+v", row.RemindersUnavailable)
+	}
+
+	row = TypeRow{}
+	applyReminders(&row, plain, nil, unavailable)
+	if row.RemindersUnavailable == nil || row.RemindersUnavailable.Reason != ErrSidecarUnreachable.Error() {
+		t.Fatalf("plain: %+v", row.RemindersUnavailable)
+	}
+
+	// Timers path: an unreachable sidecar with a derived address.
+	for _, tc := range []struct {
+		name    string
+		derived bool
+		want    string
+	}{
+		{"derived", true, "DEVDASHBOARD_APP_0_DAPR_GRPC"},
+		{"explicit", false, ""},
+	} {
+		svc := newTestService(t, &svcSched{}, nil, nil, func(b discovery.Instance) []discovery.Instance {
+			b.RuntimeVersion = "1.19.1"
+			b.SidecarReachable = false
+			b.DaprGRPCAddr = "127.0.0.1:50001"
+			b.DaprGRPCDerived = tc.derived
+			b.ContractPrefix = "DEVDASHBOARD_APP_0"
+			b.Actors = []discovery.ActorType{{Type: "Deck", Count: 1}}
+			return []discovery.Instance{b}
+		})
+		d, err := svc.Actor(context.Background(), "orders", "Deck", "d1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d.TimersUnavailable == nil {
+			t.Fatalf("%s: timers available", tc.name)
+		}
+		if tc.want != "" && !strings.Contains(d.TimersUnavailable.Reason, tc.want) {
+			t.Errorf("%s: timers reason %q", tc.name, d.TimersUnavailable.Reason)
+		}
+		if tc.want == "" && d.TimersUnavailable.Reason != ErrSidecarUnreachable.Error() {
+			t.Errorf("%s: timers reason %q", tc.name, d.TimersUnavailable.Reason)
+		}
 	}
 }

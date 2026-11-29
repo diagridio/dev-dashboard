@@ -40,6 +40,9 @@ type Instance struct {
 	AppAddr string `json:"appAddr,omitempty"`
 	// ContractPrefix is "DEVDASHBOARD_APP_<i>" for contract apps, "" otherwise.
 	ContractPrefix string `json:"contractPrefix,omitempty"`
+	// DaprGRPCDerived is true when DaprGRPCAddr was guessed from the HTTP base
+	// URL because the contract set no _DAPR_GRPC.
+	DaprGRPCDerived bool `json:"daprGrpcDerived,omitempty"`
 	// DaprHTTPBaseURL is the daprd HTTP endpoint for contract-declared apps
 	// ("" otherwise; consumers fall back to 127.0.0.1:httpPort).
 	DaprHTTPBaseURL string `json:"daprHttpBaseUrl,omitempty"`
