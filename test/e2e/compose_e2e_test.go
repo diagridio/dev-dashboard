@@ -26,6 +26,11 @@ import (
 // the real HTTP API. The workflow assertion proves host->container Redis
 // address translation.
 //
+// It also enables the "actors" compose profile and checks the actor pages for
+// an actorapp in each compose network layout: the Dapr docs layout (the app
+// owns the namespace and publishes the sidecar's ports) and the
+// app-joins-daprd layout. See assertActors.
+//
 // On Dapr 1.19+ it also enables the "dataref" compose profile (a second
 // sidecar + datarefapp) and checks workflow data references end to end: see
 // assertDataReference.
@@ -33,10 +38,7 @@ func TestComposeDiscovery(t *testing.T) {
 	requireDocker(t)
 
 	dataRef := daprRuntimeAtLeast(t, 1, 19)
-	env := os.Environ()
-	if dataRef {
-		env = append(env, "COMPOSE_PROFILES=dataref")
-	}
+	env := append(os.Environ(), composeProfiles(dataRef))
 
 	dir := filepath.Join("fixtures", "compose")
 	compose := func(args ...string) *exec.Cmd {
@@ -106,6 +108,42 @@ func TestComposeDiscovery(t *testing.T) {
 			t.Skip("workflow data references need Dapr 1.19+ (set DAPR_RUNTIME_VERSION)")
 		}
 		assertDataReference(t, base, compose)
+	})
+
+	// Actors: the sidecar, store and app config addresses resolve to the
+	// host in both layouts. Each app's SEED_COUNT is its own (see
+	// docker-compose.yaml), so state read from the other app fails.
+	t.Run("ActorsDocsLayout", func(t *testing.T) {
+		waitComposeLog(t, compose, "actorapp", "ACTORS_SEEDED")
+		assertActors(t, base, withTimerCheck(t, base, actorExpect{
+			AppID: "actorapp", Type: "Counter", IDs: []string{"a", "b", "c"},
+			StateValue: "11", IdleTimeout: "15m", Reminder: "tick",
+		}))
+	})
+	t.Run("ActorsAppJoinsDaprd", func(t *testing.T) {
+		waitComposeLog(t, compose, "actorapp2", "ACTORS_SEEDED")
+		assertActors(t, base, withTimerCheck(t, base, actorExpect{
+			AppID: "actorapp2", Type: "Counter", IDs: []string{"a", "b", "c"},
+			StateValue: "12", IdleTimeout: "15m", Reminder: "tick",
+		}))
+	})
+}
+
+// composeProfiles returns the COMPOSE_PROFILES setting for the compose e2e
+// tests: always "actors", plus "dataref" on Dapr 1.19+.
+func composeProfiles(dataRef bool) string {
+	if dataRef {
+		return "COMPOSE_PROFILES=actors,dataref"
+	}
+	return "COMPOSE_PROFILES=actors"
+}
+
+// waitComposeLog waits for a compose service's logs to contain marker.
+func waitComposeLog(t *testing.T, compose func(...string) *exec.Cmd, service, marker string) {
+	t.Helper()
+	waitFor(t, 120*time.Second, func() bool {
+		b, _ := compose("logs", "--no-log-prefix", service).CombinedOutput()
+		return strings.Contains(string(b), marker)
 	})
 }
 

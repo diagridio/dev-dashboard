@@ -22,7 +22,7 @@ func TestReconciler_NilRegistryListsElectedStoreReadOnly(t *testing.T) {
 	dir := t.TempDir()
 	o := &fakeOpener{}
 	pool := newConnPool("default", &http.Client{}, nil, o.open, nil)
-	rc := newReconciler(context.Background(), nil, "default", "", "", &http.Client{}, nil, pool, nil, nil)
+	rc := newReconciler(context.Background(), nil, "default", "", "", &http.Client{}, nil, pool, nil, nil, nil, nil)
 	t.Cleanup(func() { _ = rc.Close() })
 
 	require.Empty(t, rc.Stores(), "no elected store yet -> empty list")

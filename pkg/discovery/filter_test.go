@@ -5,7 +5,9 @@ package discovery
 import (
 	"context"
 	"errors"
+	"net/http"
 	"testing"
+	"time"
 )
 
 type fakeFilterInner struct{ instances []Instance }
@@ -48,5 +50,24 @@ func TestFilterAspireGet(t *testing.T) {
 	}
 	if _, err := svc.Get(context.Background(), "missing"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("unknown key must stay ErrNotFound, got %v", err)
+	}
+}
+
+// An Aspire app with a fixed port has no DCP proxy in front of it; the
+// enrichment marks it Aspire from daprd's DCP parent, and the filter keeps it.
+func TestFilterAspireKeepsPinnedPortApp(t *testing.T) {
+	svc := New(standaloneScan(stubSidecar(t, ""), 8080), &http.Client{Timeout: time.Second}).(*service)
+	svc.procStart = func(int) (time.Time, bool) { return time.Time{}, false }
+	svc.appProc = fakeTreeResolver{
+		listener: "dotnet OrderService.dll",
+		ppid:     map[int]int{200: 100},
+		cmd:      map[int]string{100: dcpCmdLine},
+	}
+	got, err := FilterAspire(svc).List(context.Background())
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(got) != 1 || got[0].AppID != "orders" {
+		t.Fatalf("want the pinned-port app listed, got %+v", got)
 	}
 }

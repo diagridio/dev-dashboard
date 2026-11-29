@@ -71,42 +71,51 @@ func Detect(paths []string) ([]Component, error) {
 				return nil
 			}
 			seen[absPath] = true
-			for _, doc := range splitYAMLDocs(data) {
-				var rc rawComponent
-				if err := yaml.Unmarshal(doc, &rc); err != nil {
-					continue
-				}
-				if rc.Kind != "Component" || !strings.HasPrefix(rc.Spec.Type, "state.") {
-					continue
-				}
-				// secrets.ParseRefs recognizes both secretKeyRef AND envRef against
-				// the same document; using it here (rather than a second local
-				// secretKeyRef-only parse) is what makes envRef visible on the
-				// state-store path at all — previously only pkg/secrets/pkg/resources
-				// saw it, so the Components page reported "resolved" while the state
-				// dial silently received an empty credential.
-				storeName, parsedRefs := secrets.ParseRefs(doc)
-				md := make(map[string]string, len(rc.Spec.Metadata))
-				var refs map[string]SecretRef
-				for _, m := range rc.Spec.Metadata {
-					if _, isRef := parsedRefs[m.Name]; isRef {
-						continue
-					}
-					md[m.Name] = m.Value
-				}
-				for name, r := range parsedRefs {
-					if refs == nil {
-						refs = make(map[string]SecretRef)
-					}
-					refs[name] = SecretRef{Kind: r.Kind, Name: r.Name, Key: r.Key}
-				}
-				out = append(out, Component{
-					Name: rc.Metadata.Name, Type: rc.Spec.Type, Version: rc.Spec.Version,
-					Metadata: md, SecretRefs: refs, SecretStore: storeName, Path: absPath,
-				})
-			}
+			out = append(out, ParseComponents(absPath, data)...)
 			return nil
 		})
 	}
 	return out, nil
+}
+
+// ParseComponents returns the state-store components in one YAML file's
+// content. path is recorded as each component's Path as given (Detect passes
+// the absolute file path; callers with in-memory files pass a display path).
+func ParseComponents(path string, data []byte) []Component {
+	var out []Component
+	for _, doc := range splitYAMLDocs(data) {
+		var rc rawComponent
+		if err := yaml.Unmarshal(doc, &rc); err != nil {
+			continue
+		}
+		if rc.Kind != "Component" || !strings.HasPrefix(rc.Spec.Type, "state.") {
+			continue
+		}
+		// secrets.ParseRefs recognizes both secretKeyRef AND envRef against
+		// the same document; using it here (rather than a second local
+		// secretKeyRef-only parse) is what makes envRef visible on the
+		// state-store path at all — previously only pkg/secrets/pkg/resources
+		// saw it, so the Components page reported "resolved" while the state
+		// dial silently received an empty credential.
+		storeName, parsedRefs := secrets.ParseRefs(doc)
+		md := make(map[string]string, len(rc.Spec.Metadata))
+		var refs map[string]SecretRef
+		for _, m := range rc.Spec.Metadata {
+			if _, isRef := parsedRefs[m.Name]; isRef {
+				continue
+			}
+			md[m.Name] = m.Value
+		}
+		for name, r := range parsedRefs {
+			if refs == nil {
+				refs = make(map[string]SecretRef)
+			}
+			refs[name] = SecretRef{Kind: r.Kind, Name: r.Name, Key: r.Key}
+		}
+		out = append(out, Component{
+			Name: rc.Metadata.Name, Type: rc.Spec.Type, Version: rc.Spec.Version,
+			Metadata: md, SecretRefs: refs, SecretStore: storeName, Path: path,
+		})
+	}
+	return out
 }

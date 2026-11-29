@@ -13,7 +13,14 @@
       "Entrypoint": null,
       "Cmd": ["./daprd", "-app-id", "primes-go", "-app-channel-address", "primes-go", "-app-port", "8080", "-dapr-http-port", "3500", "-dapr-grpc-port", "50001", "-resources-path", "/components", "-config", "/dapr_config/config.yml"]
     },
-    "NetworkSettings": { "Ports": { "3500/tcp": [ { "HostIp": "0.0.0.0", "HostPort": "3500" } ], "50001/tcp": null } },
+    "HostConfig": { "NetworkMode": "container:bbb222" },
+    "NetworkSettings": {
+      "Ports": { "3500/tcp": [ { "HostIp": "0.0.0.0", "HostPort": "3500" } ], "50001/tcp": null },
+      "Networks": {
+        "saga_default": { "Aliases": ["primes-go-dapr", "aaa111"], "DNSNames": ["saga-primes-go-dapr-1", "primes-go-dapr", "aaa111"] },
+        "saga_other": { "Aliases": ["primes-go-dapr"], "DNSNames": ["dapr-other"] }
+      }
+    },
     "Mounts": [
       { "Type": "bind", "Source": "/Users/dev/saga/components", "Destination": "/components" },
       { "Type": "bind", "Source": "/Users/dev/saga/dapr_config", "Destination": "/dapr_config" }

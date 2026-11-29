@@ -29,8 +29,10 @@ const containerProject = "e2e-dash-container"
 // published ports, everything here goes over the compose network.
 //
 // Passes:
-//  1. No store: apps, sidecar-gRPC workflows, capability gating, and (Dapr
-//     1.19+) the workflow data-reference payload over the in-network sidecar.
+//  1. No store: apps, sidecar-gRPC workflows, capability gating, (Dapr
+//     1.19+) the workflow data-reference payload over the in-network
+//     sidecar, and the actor pages for actorapp (store from the mounted
+//     resources path, app config through the compose app-address fallback).
 //  2. Sidecar stopped, same dashboard (no store): workflow requests stay fast
 //     and the detail is a 503 naming the app. The dashboard already holds a
 //     gRPC channel to the sidecar — the case that used to wait out the full
@@ -44,13 +46,12 @@ func TestComposeContainerPosture(t *testing.T) {
 	requireDocker(t)
 
 	dataRef := daprRuntimeAtLeast(t, 1, 19)
-	baseEnv := os.Environ()
-	appCount := "1"
+	// wfapp and actorapp, plus datarefapp on Dapr 1.19+ (dashboard.yaml).
+	appCount := "2"
 	if dataRef {
-		baseEnv = append(baseEnv, "COMPOSE_PROFILES=dataref")
-		appCount = "2"
+		appCount = "3"
 	}
-	baseEnv = append(baseEnv, "E2E_DASH_APP_COUNT="+appCount)
+	baseEnv := append(os.Environ(), composeProfiles(dataRef), "E2E_DASH_APP_COUNT="+appCount)
 
 	dir := filepath.Join("fixtures", "compose")
 	composeWith := func(extra []string, args ...string) *exec.Cmd {
@@ -160,6 +161,21 @@ func TestComposeContainerPosture(t *testing.T) {
 				t.Skip("workflow data references need Dapr 1.19+ (set DAPR_RUNTIME_VERSION)")
 			}
 			assertDataReference(t, base, compose)
+		})
+
+		// Actors (docs layout, actorapp owns the namespace daprd-actors
+		// joins): DEVDASHBOARD_STATESTORE_FILE is unset, so the actor store
+		// comes from the component in DEVDASHBOARD_RESOURCES_PATH that the
+		// sidecar loaded. The 15m idle timeout comes from the app's
+		// /dapr/config, which the dashboard reaches with no _APP_ADDR only
+		// through the compose fallback: the sidecar's host from _DAPR_HTTP
+		// (actorapp) with the app port.
+		t.Run("Actors", func(t *testing.T) {
+			waitComposeLog(t, compose, "actorapp", "ACTORS_SEEDED")
+			assertActors(t, base, withTimerCheck(t, base, actorExpect{
+				AppID: "actorapp", Type: "Counter", IDs: []string{"a", "b", "c"},
+				StateValue: "11", IdleTimeout: "15m", Reminder: "tick",
+			}))
 		})
 	})
 

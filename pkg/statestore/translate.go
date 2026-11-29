@@ -1,6 +1,7 @@
 package statestore
 
 import (
+	"net"
 	"net/url"
 	"strconv"
 	"strings"
@@ -9,6 +10,19 @@ import (
 // HostLookup resolves a compose-network hostname + port to a host-reachable
 // "host:port". ok=false leaves the original address untouched.
 type HostLookup func(host string, port int) (string, bool)
+
+// LoopbackHosts returns a HostLookup that rewrites the loopback hosts
+// localhost, 127.0.0.1 and ::1 to target, keeping the port. Every other host
+// passes through.
+func LoopbackHosts(target string) HostLookup {
+	return func(host string, port int) (string, bool) {
+		switch host {
+		case "localhost", "127.0.0.1", "::1":
+			return net.JoinHostPort(target, strconv.Itoa(port)), true
+		}
+		return "", false
+	}
+}
 
 // PathLookup resolves a container-internal file path to a host path.
 type PathLookup func(containerPath string) (string, bool)
@@ -36,8 +50,8 @@ func Translate(c Component, hosts HostLookup, paths PathLookup) Component {
 		if hosts == nil {
 			return c
 		}
-		host, portStr, ok := strings.Cut(c.Metadata["redisHost"], ":")
-		if !ok {
+		host, portStr, err := net.SplitHostPort(c.Metadata["redisHost"])
+		if err != nil {
 			return c
 		}
 		port, err := strconv.Atoi(portStr)
@@ -71,8 +85,8 @@ func Translate(c Component, hosts HostLookup, paths PathLookup) Component {
 		}
 		// Only the bare host:port form is translatable. A mongodb:// URI or
 		// mongodb+srv address passes through untouched (SRV has no host:port).
-		host, portStr, ok := strings.Cut(c.Metadata["host"], ":")
-		if !ok {
+		host, portStr, err := net.SplitHostPort(c.Metadata["host"])
+		if err != nil {
 			return c
 		}
 		port, err := strconv.Atoi(portStr)

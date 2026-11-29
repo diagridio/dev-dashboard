@@ -102,7 +102,7 @@ func TestReconciler_StoresReportsSecretIssue(t *testing.T) {
 
 	o := &fakeOpener{}
 	pool := newConnPool("default", &http.Client{}, nil, o.open, nil)
-	rc := newReconciler(context.Background(), nil, "default", home, "", &http.Client{}, reg, pool, nil, nil)
+	rc := newReconciler(context.Background(), nil, "default", home, "", &http.Client{}, reg, pool, nil, nil, nil, nil)
 	t.Cleanup(func() { _ = rc.Close() })
 
 	infos := rc.Stores()

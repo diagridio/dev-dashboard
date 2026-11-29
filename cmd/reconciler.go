@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -53,8 +54,17 @@ type reconciler struct {
 	// composeEnv returns the compose endpoint/mount context (nil = no compose).
 	composeEnv func() discovery.ComposeEnv
 	// extraResPaths are appended to the reconciler's resource scan paths on every
-	// reconcile (aspire-mode DEVDASHBOARD_RESOURCES_PATH); nil in host mode.
+	// reconcile (DEVDASHBOARD_RESOURCES_PATH); nil when it isn't set. Actor
+	// store matching treats its components as an explicit choice.
 	extraResPaths []string
+	// tcEnv returns the Testcontainers address context and tcFiles the
+	// component files extracted from Testcontainers daprd containers (nil = no
+	// Testcontainers scanner). They feed actor store matching only.
+	tcEnv   func() discovery.TestcontainersEnv
+	tcFiles func() []discovery.ExtractedFile
+	// aspireContainer is set when the dashboard runs as a container in aspire
+	// mode: translate then rewrites loopback store hosts to host.docker.internal.
+	aspireContainer bool
 
 	reconciling atomic.Bool // single-flight guard for background reconciles
 
@@ -70,7 +80,9 @@ type reconciler struct {
 // process-lifetime base context: store-open contexts derive from it so that
 // shutdown (Ctrl-C) aborts in-flight dials instead of blocking on them.
 // composeEnv returns the compose endpoint/mount context; nil disables translation.
-func newReconciler(ctx context.Context, apps discovery.Service, namespace, homeDir, stateStorePath string, client *http.Client, registry *ConnRegistry, pool *connPool, composeEnv func() discovery.ComposeEnv, extraResPaths []string) *reconciler {
+// tc and tcFiles supply the Testcontainers address context and extracted
+// component files for actor store matching; nil when that scanner is off.
+func newReconciler(ctx context.Context, apps discovery.Service, namespace, homeDir, stateStorePath string, client *http.Client, registry *ConnRegistry, pool *connPool, composeEnv func() discovery.ComposeEnv, extraResPaths []string, tc func() discovery.TestcontainersEnv, tcFiles func() []discovery.ExtractedFile) *reconciler {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -85,6 +97,8 @@ func newReconciler(ctx context.Context, apps discovery.Service, namespace, homeD
 		pool:           pool,
 		composeEnv:     composeEnv,
 		extraResPaths:  extraResPaths,
+		tcEnv:          tc,
+		tcFiles:        tcFiles,
 		// The degraded entry has a nil store: every operation fails with
 		// ErrNoStore before any key/namespace resolution, so no appNS map.
 		degraded:    buildStoreEntry(nil, namespace, client, apps, nil),
@@ -98,8 +112,13 @@ func newReconciler(ctx context.Context, apps discovery.Service, namespace, homeD
 
 // translate rewrites a compose-project store's connection metadata to
 // host-reachable addresses. Non-compose stores (or no compose context) pass
-// through unchanged. Applied at connect/display time only — never persisted.
+// through unchanged. As an aspire container it instead rewrites loopback store
+// hosts to host.docker.internal, where the host's loopback-bound stores answer.
+// Applied at connect/display time only — never persisted.
 func (rc *reconciler) translate(c statestore.Component) statestore.Component {
+	if rc.aspireContainer {
+		return statestore.Translate(c, statestore.LoopbackHosts("host.docker.internal"), nil)
+	}
 	if rc.composeEnv == nil || c.Path == "" {
 		return c
 	}
@@ -110,11 +129,11 @@ func (rc *reconciler) translate(c statestore.Component) statestore.Component {
 	}
 	proj := env.Projects[projName]
 	hosts := func(host string, port int) (string, bool) {
-		hp, ok := proj.ServicePorts[host][port]
-		if !ok {
+		addr, err := env.Addrs.Resolve(projName, net.JoinHostPort(host, strconv.Itoa(port)))
+		if err != nil {
 			return "", false
 		}
-		return "localhost:" + strconv.Itoa(hp), true
+		return addr, true
 	}
 	paths := func(p string) (string, bool) {
 		return discovery.TranslateMountPath(proj.Mounts, p)
@@ -128,6 +147,22 @@ func identity(c *statestore.Component) string {
 		return ""
 	}
 	return c.Name + "|" + c.Type + "|" + statestore.ConnInfo(*c)
+}
+
+// sameStore reports whether a and b are the same store for the "active"
+// check. identity alone can't tell apart two same-named components of a type
+// with no connection summary (ConnInfo is empty for unsupported types, e.g.
+// two projects' "statestore" of type state.sqlserver), so when both come from
+// a component file the file must match too. A manual entry has no path and
+// still matches the active store by identity.
+func sameStore(a, b *statestore.Component) bool {
+	if a == nil || b == nil || identity(a) != identity(b) {
+		return false
+	}
+	if a.Path == "" || b.Path == "" {
+		return true
+	}
+	return normPath(a.Path) == normPath(b.Path)
 }
 
 // resolveComponentSecrets returns c.Metadata with every secretKeyRef applied,
@@ -358,10 +393,16 @@ func underScanPath(compPath, scanPath string) bool {
 // use their inline metadata. ok=false means no registry entry with that id.
 func (rc *reconciler) componentFor(id string) (statestore.Component, bool) {
 	if rc.registry == nil {
-		// No registry (container posture): the only addressable stores are
-		// the elected ones Stores() lists, under the same auto-entry ids.
+		// No registry (container posture): the addressable stores are the
+		// elected ones Stores() lists, under the same auto-entry ids, plus the
+		// actor stores matched under DEVDASHBOARD_RESOURCES_PATH (never listed).
 		if active := rc.activeComponent(); active != nil && entryID(SourceAuto, normPath(active.Path)) == id {
 			return *active, true
+		}
+		for _, c := range rc.resourcesPathComponents() {
+			if entryID(SourceAuto, normPath(c.Path)) == id {
+				return c, true
+			}
 		}
 		return statestore.Component{}, false
 	}
@@ -369,6 +410,12 @@ func (rc *reconciler) componentFor(id string) (statestore.Component, bool) {
 		if e.ID == id {
 			comp, _ := rc.componentForEntry(e, nil)
 			return comp, true
+		}
+	}
+	// Actor stores matched under DEVDASHBOARD_RESOURCES_PATH (never listed).
+	for _, c := range rc.resourcesPathComponents() {
+		if entryID(SourceAuto, normPath(c.Path)) == id {
+			return c, true
 		}
 	}
 	return statestore.Component{}, false
@@ -394,26 +441,15 @@ func (rc *reconciler) Stores() []server.StoreInfo {
 		}
 		return rc.electedReg.Stores()
 	}
-	var activeID string
-	if active := rc.activeComponent(); active != nil {
-		activeID = identity(ptr(rc.translate(*active)))
+	var active *statestore.Component
+	if a := rc.activeComponent(); a != nil {
+		active = ptr(rc.translate(*a))
 	}
 	entries := rc.registry.List()
 	// Detect all auto-entry paths in one pass and share the result across
 	// entries; without this every entry re-walked its YAML path (and the old
 	// componentFor(e.ID) re-scanned the whole registry per entry: O(n²)).
-	var det *autoDetection
-	var autoPaths []string
-	seen := map[string]bool{}
-	for _, e := range entries {
-		if e.Source != SourceManual && !e.Dismissed && !seen[e.Path] {
-			seen[e.Path] = true
-			autoPaths = append(autoPaths, e.Path)
-		}
-	}
-	if len(autoPaths) > 0 {
-		det = detectAuto(autoPaths, slog.Default().With("component", "reconciler"))
-	}
+	det := rc.detectRegistry(entries)
 	out := make([]server.StoreInfo, 0, len(entries))
 	for _, e := range entries {
 		if e.Dismissed {
@@ -426,10 +462,11 @@ func (rc *reconciler) Stores() []server.StoreInfo {
 			Type:        e.Type,
 			Source:      e.Source,
 			Path:        e.Path,
-			Active:      identity(&comp) == activeID && activeID != "",
+			Active:      sameStore(&comp, active),
 			Connection:  statestore.ConnInfo(comp),
 			UpdatedAt:   e.UpdatedAt,
 			SecretIssue: issue,
+			Unsupported: !statestore.Supported(e.Type),
 		})
 	}
 	sortStores(out)
@@ -576,6 +613,11 @@ func (rc *reconciler) resolveComponent(id string) (comp statestore.Component, de
 			return statestore.Component{}, true, true
 		}
 		comp = *active
+	} else if strings.HasPrefix(id, tcSource+"-") {
+		// An extracted Testcontainers actor store: translated through the
+		// Testcontainers address table, never the compose one.
+		c, ok := rc.tcComponentFor(id)
+		return c, false, ok
 	} else {
 		c, ok := rc.componentFor(id)
 		if !ok {
@@ -607,21 +649,26 @@ func (rc *reconciler) StateFor(id string) (state.Service, bool) {
 	defer cancel()
 	e, err := rc.pool.openOrGet(octx, comp)
 	if err != nil {
-		return state.NewUnreachable(comp.Name, statestore.ConnInfo(comp)), true
+		return state.NewUnreachable(comp.Name, statestore.ConnInfo(comp), err), true
 	}
 	return e.state, true
 }
 
 // baseServiceFor resolves the store-backed service exactly as ServiceFor
 // historically did. storeUp reports whether a store actually opened (false
-// for the degraded no-store entry and the unreachable service).
-func (rc *reconciler) baseServiceFor(id string) (svc workflow.Service, rem server.WorkflowRemover, storeUp, known bool) {
+// for the degraded no-store entry and the unreachable service); active
+// reports whether id addresses the elected active store (always true for "").
+func (rc *reconciler) baseServiceFor(id string) (svc workflow.Service, rem server.WorkflowRemover, storeUp, active, known bool) {
 	comp, degraded, known := rc.resolveComponent(id)
 	if !known {
-		return nil, nil, false, false
+		return nil, nil, false, false, false
 	}
 	if degraded {
-		return rc.degraded.svc, rc.degraded.rem, false, true
+		return rc.degraded.svc, rc.degraded.rem, false, true, true
+	}
+	active = id == ""
+	if a := rc.activeComponent(); !active && a != nil {
+		active = sameStore(&comp, ptr(rc.translate(*a)))
 	}
 
 	// Derive from baseCtx so shutdown aborts an in-flight dial here too.
@@ -629,32 +676,38 @@ func (rc *reconciler) baseServiceFor(id string) (svc workflow.Service, rem serve
 	defer cancel()
 	e, err := rc.pool.openOrGet(octx, comp)
 	if err != nil {
-		// Known store, unreachable: surface an accurate store-specific
-		// "could not connect…" error (not the no-store message).
-		return workflow.NewUnreachableService(comp.Name, statestore.ConnInfo(comp)),
-			rc.degraded.rem, false, true
+		// Known store, unreachable: surface the store-specific open failure
+		// (unsupported type or connection error), not the no-store message.
+		return workflow.NewUnreachableService(comp.Name, statestore.ConnInfo(comp), err),
+			rc.degraded.rem, false, active, true
 	}
-	return e.svc, e.rem, true, true
+	return e.svc, e.rem, true, active, true
 }
 
 // ServiceFor satisfies server.WorkflowBackend. The store-backed service is
 // composed with the sidecar-gRPC source: testcontainers apps always read via
-// their sidecar; when the active store is missing or unopenable (id == ""),
-// every reachable sidecar with a gRPC port becomes sidecar-sourced.
+// their sidecar; when the active store is missing or unopenable (whether
+// addressed as "" or by its id), every reachable sidecar with a gRPC port
+// becomes sidecar-sourced.
 //
 // The argument is a registry entry id (the ?store= value), never a name.
 //   - id == "" -> the elected active store, pre-warmed via the pool. If no store
 //     is elected, the degraded (ErrNoStore) entry. If a store IS elected but the
 //     pool cannot open it, the unreachable service (ErrStoreUnreachable).
+//   - id == server.SidecarStoreID -> no store at all: every reachable sidecar.
 //   - id matches a registry entry -> build its component and connect via the
 //     pool; on open failure, the unreachable service.
 //   - unknown id -> ok=false.
 func (rc *reconciler) ServiceFor(id string) (workflow.Service, server.WorkflowRemover, server.TargetResolver, bool) {
-	baseSvc, rem, storeUp, known := rc.baseServiceFor(id)
+	if id == server.SidecarStoreID {
+		svc := workflow.NewComposite(rc.degraded.svc, rc.sidecarPool.Service(rc.sidecarEndpoints(true)))
+		return svc, rc.degraded.rem, newTargetResolver(rc.apps, svc), true
+	}
+	baseSvc, rem, storeUp, active, known := rc.baseServiceFor(id)
 	if !known {
 		return nil, nil, nil, false
 	}
-	sc := rc.sidecarPool.Service(rc.sidecarEndpoints(id == "" && !storeUp))
+	sc := rc.sidecarPool.Service(rc.sidecarEndpoints(active && !storeUp))
 	svc := workflow.NewComposite(baseSvc, sc)
 	return svc, rem, newTargetResolver(rc.apps, svc), true
 }
@@ -724,4 +777,21 @@ func (d reconcilingApps) List(ctx context.Context) ([]discovery.Instance, error)
 
 func (d reconcilingApps) Get(ctx context.Context, appID string) (discovery.Instance, error) {
 	return d.inner.Get(ctx, appID)
+}
+
+// detectRegistry runs one auto-detection pass over the distinct paths of all
+// live auto entries. It returns nil when there are none.
+func (rc *reconciler) detectRegistry(entries []ConnEntry) *autoDetection {
+	var autoPaths []string
+	seen := map[string]bool{}
+	for _, e := range entries {
+		if e.Source != SourceManual && !e.Dismissed && !seen[e.Path] {
+			seen[e.Path] = true
+			autoPaths = append(autoPaths, e.Path)
+		}
+	}
+	if len(autoPaths) == 0 {
+		return nil
+	}
+	return detectAuto(autoPaths, slog.Default().With("component", "reconciler"))
 }

@@ -28,6 +28,8 @@ export interface AppSummary {
   composeProject?: string
   /** false when a compose sidecar's HTTP port is not published to the host */
   sidecarReachable?: boolean
+  /** why a compose sidecar isn't reachable, naming the port and service to publish; absent otherwise */
+  sidecarHint?: string
   /** daprd HTTP base URL for env-contract apps (container posture); absent otherwise */
   daprHttpBaseUrl?: string
   /** daprd gRPC host:port for env-contract apps (container posture); absent otherwise */

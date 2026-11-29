@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -583,7 +584,9 @@ func (fakeAspireResolver) CommandForPort(port int) (string, bool) {
 	return "/path/to/dcp run-controllers", true
 }
 
-func (fakeAspireResolver) PIDForPort(int) (int, bool) { return 0, false }
+func (fakeAspireResolver) PIDForPort(int) (int, bool)       { return 0, false }
+func (fakeAspireResolver) ParentPID(int) (int, bool)        { return 0, false }
+func (fakeAspireResolver) CommandForPID(int) (string, bool) { return "", false }
 
 func TestSidecarOrphanedDetection(t *testing.T) {
 	newSvc := func(cliPID int) *service {
@@ -656,6 +659,8 @@ type fakeAppProc struct {
 
 func (f fakeAppProc) CommandForPort(int) (string, bool) { return f.cmd, f.cmd != "" }
 func (f fakeAppProc) PIDForPort(int) (int, bool)        { return f.pid, f.pid != 0 }
+func (f fakeAppProc) ParentPID(int) (int, bool)         { return 0, false }
+func (f fakeAppProc) CommandForPID(int) (string, bool)  { return "", false }
 
 // portOf parses the port out of an httptest server URL.
 func portOf(t *testing.T, rawURL string) int {
@@ -805,4 +810,59 @@ func TestEnrich_AppProtocolFromScanResult(t *testing.T) {
 	out, err := svc.List(context.Background())
 	require.NoError(t, err)
 	require.Equal(t, "http", out[0].AppProtocol)
+}
+
+// appAddrService runs one scan result through enrich against a fake sidecar
+// whose metadata reports the given app port and channel address.
+func appAddrService(t *testing.T, r ScanResult, appPort int, channel string) Instance {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		switch req.URL.Path {
+		case "/v1.0/healthz":
+			w.WriteHeader(200)
+		case "/v1.0/metadata":
+			_, _ = fmt.Fprintf(w, `{"id":%q,"runtimeVersion":"1.15.0","appConnectionProperties":{"port":%d,"channelAddress":%q}}`, r.AppID, appPort, channel)
+		default:
+			http.NotFound(w, req)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	r.SidecarReachable = true
+	if r.DaprHTTPBaseURL != "" {
+		r.DaprHTTPBaseURL = srv.URL
+	} else {
+		u, _ := url.Parse(srv.URL)
+		r.HTTPPort, _ = strconv.Atoi(u.Port())
+	}
+	svc := New(func() ([]ScanResult, error) { return []ScanResult{r}, nil }, srv.Client())
+	apps, err := svc.List(context.Background())
+	require.NoError(t, err)
+	require.Len(t, apps, 1)
+	return apps[0]
+}
+
+func TestAppAddrContractWins(t *testing.T) {
+	in := appAddrService(t, ScanResult{AppID: "orders", Source: SourceCompose, DaprHTTPBaseURL: "x", AppAddr: "orders:8080"}, 9000, "")
+	require.Equal(t, "orders:8080", in.AppAddr)
+}
+
+func TestAppAddrComposeContractFallback(t *testing.T) {
+	in := appAddrService(t, ScanResult{AppID: "orders", Source: SourceCompose, DaprHTTPBaseURL: "x"}, 9000, "127.0.0.1")
+	u, _ := url.Parse(in.DaprHTTPBaseURL)
+	require.Equal(t, net.JoinHostPort(u.Hostname(), "9000"), in.AppAddr)
+}
+
+func TestAppAddrAspireContractNoFallback(t *testing.T) {
+	in := appAddrService(t, ScanResult{AppID: "orders", Source: SourceAspire, DaprHTTPBaseURL: "x"}, 9000, "127.0.0.1")
+	require.Equal(t, "", in.AppAddr)
+}
+
+func TestAppAddrHintCarriedToInstance(t *testing.T) {
+	in := appAddrService(t, ScanResult{AppID: "orders", Source: SourceCompose, AppPort: 8080, AppAddrHint: "port 8080 of app isn't published"}, 8080, "")
+	require.Equal(t, "port 8080 of app isn't published", in.AppAddrHint)
+}
+
+func TestAppAddrStandalone(t *testing.T) {
+	in := appAddrService(t, ScanResult{AppID: "orders", Source: SourceStandalone, AppPort: 7000}, 7000, "")
+	require.Equal(t, "127.0.0.1:7000", in.AppAddr)
 }

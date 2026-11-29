@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!-- Vendored for the dev-dashboard e2e fixture; see ../VENDORED.md for the
+         source commit and the changes made to this file. -->
+    <PropertyGroup>
+        <Authors>Diagrid</Authors>
+        <TargetFramework>net10.0</TargetFramework>
+        <ImplicitUsings>disable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+        <RootNamespace>Diagrid.Aspire.Hosting.Dashboard</RootNamespace>
+        <AssemblyName>Diagrid.Aspire.Hosting.Dashboard</AssemblyName>
+        <IsPackable>false</IsPackable>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <PackageReference Include="Aspire.Hosting.AppHost" Version="13.4.6" />
+        <PackageReference Include="CopperDusk.Aspire.Hosting.Yaml" Version="0.0.4" />
+    </ItemGroup>
+
+</Project>

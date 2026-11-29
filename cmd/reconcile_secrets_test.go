@@ -59,7 +59,7 @@ auth:
 `
 	require.NoError(t, os.WriteFile(filepath.Join(compDir, "statestore.yaml"), []byte(stateStoreYAML), 0o600))
 
-	rc := newReconciler(context.Background(), nil, "default", home, "", nil, nil, nil, nil, nil)
+	rc := newReconciler(context.Background(), nil, "default", home, "", nil, nil, nil, nil, nil, nil, nil)
 	t.Cleanup(func() { _ = rc.Close() })
 
 	// A single synchronous reconcile pass — exactly what cmd/serve.go's boot

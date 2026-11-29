@@ -111,3 +111,114 @@ services:
       DAPR_GRPC_ENDPOINT: "127.0.0.1:50001"
       DAPR_HTTP_ENDPOINT: "http://127.0.0.1:3500"
     network_mode: "service:daprd-dataref"
+
+  # --- actors: both compose network layouts --------------------------------
+  # Enabled with COMPOSE_PROFILES=actors (both compose e2e tests set it). Two
+  # actorapp instances, each seeding actors a, b and c with its own
+  # SEED_COUNT, so state read from the wrong place fails the value check.
+  # Both sidecars load the project's redis store (actorStateStore on).
+  # DAPR_CLIENT_TIMEOUT_SECONDS gives the app's gRPC dial time to wait for a
+  # sidecar that starts after it.
+  #
+  # Docs layout (as in the Dapr docs): the app owns the network namespace and
+  # publishes the sidecar's ports; daprd joins it with network_mode, so
+  # `docker inspect` reports no published ports on daprd itself.
+  actorapp:
+    profiles: ["actors"]
+    build:
+      context: ../..
+      dockerfile: fixtures/compose/Dockerfile.actorapp
+      args:
+        GO_SDK_VERSION: "${GO_SDK_VERSION:-}"
+    environment:
+      APP_PORT: "6006"
+      SEED_COUNT: "11"
+      DAPR_CLIENT_TIMEOUT_SECONDS: "60"
+    ports:
+      - "3500"
+      - "50001"
+      - "6006"
+
+  daprd-actors:
+    profiles: ["actors"]
+    image: "daprio/daprd:${DAPR_RUNTIME_VERSION:-1.18.1}"
+    command:
+      - "./daprd"
+      - "-app-id"
+      - "actorapp"
+      - "-app-port"
+      - "6006"
+      - "-dapr-http-port"
+      - "3500"
+      - "-dapr-grpc-port"
+      - "50001"
+      - "-resources-path"
+      - "/components"
+      - "-placement-host-address"
+      - "placement:50005"
+      - "-scheduler-host-address"
+      - "scheduler:50006"
+    depends_on:
+      - actorapp
+      - redis
+      - placement
+      - scheduler
+    network_mode: "service:actorapp"
+    volumes:
+      - "./components:/components"
+
+  # Placement for actorapp2 only. Both apps host the same actor type, and
+  # placement spreads a type's actors over every host of that type whatever
+  # its app id, so with one placement service actorapp2's seeds can land on
+  # actorapp (and be saved under actorapp's keys).
+  placement-actors2:
+    profiles: ["actors"]
+    image: "daprio/placement:${DAPR_RUNTIME_VERSION:-1.18.1}"
+    command: ["./placement", "-port", "50005"]
+
+  # App-joins-daprd layout (as wfapp above): daprd owns the namespace and
+  # publishes the ports, including the app port.
+  daprd-actors2:
+    profiles: ["actors"]
+    image: "daprio/daprd:${DAPR_RUNTIME_VERSION:-1.18.1}"
+    command:
+      - "./daprd"
+      - "-app-id"
+      - "actorapp2"
+      - "-app-port"
+      - "6006"
+      - "-dapr-http-port"
+      - "3500"
+      - "-dapr-grpc-port"
+      - "50001"
+      - "-resources-path"
+      - "/components"
+      - "-placement-host-address"
+      - "placement-actors2:50005"
+      - "-scheduler-host-address"
+      - "scheduler:50006"
+    depends_on:
+      - redis
+      - placement-actors2
+      - scheduler
+    ports:
+      - "3500"
+      - "50001"
+      - "6006"
+    volumes:
+      - "./components:/components"
+
+  actorapp2:
+    profiles: ["actors"]
+    build:
+      context: ../..
+      dockerfile: fixtures/compose/Dockerfile.actorapp
+      args:
+        GO_SDK_VERSION: "${GO_SDK_VERSION:-}"
+    depends_on:
+      - daprd-actors2
+    environment:
+      APP_PORT: "6006"
+      SEED_COUNT: "12"
+      DAPR_CLIENT_TIMEOUT_SECONDS: "60"
+    network_mode: "service:daprd-actors2"

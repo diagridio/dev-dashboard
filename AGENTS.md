@@ -108,7 +108,15 @@ cd web && npx vitest run src/path/to/file.test.tsx
   the dashboard **image** (built from the repo `Dockerfile`) as a compose service via the
   `dashboard.yaml` override, covering compose container posture over the compose network
   (sidecar-gRPC workflows without a store, a mounted store, and a stopped sidecar); the e2e
-  workflow's compose job runs both compose tests.
+  workflow's compose job runs both compose tests. The compose tests also enable the `actors`
+  compose profile (an actor app whose actor pages they check), plus `dataref` on 1.19+.
+  `TestAspireDiscovery` runs the Aspire AppHost once per variant, passing it as
+  `E2E_ASPIRE_VARIANT`: `contract-executable` (the AppHost's default, sent as an empty value),
+  `integration-container`, `integration-executable` and `plain-executable-pinned-port`. The
+  `integration-container` variant runs a dashboard image the test builds from this branch's
+  `Dockerfile` (the published image predates the contract) and removes afterwards. With
+  Homebrew .NET, set `DOTNET_ROOT=/opt/homebrew/opt/dotnet/libexec` or the AppHost can't find
+  the runtime.
 - **Golden files** (`testdata/golden/*`): regenerate after an intentional shape change with
   `-update`, e.g. `go test -tags integration ./pkg/workflow -run Golden -update`.
 

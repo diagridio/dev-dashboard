@@ -5,7 +5,9 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"time"
 
+	"github.com/diagridio/dev-dashboard/pkg/actors"
 	"github.com/diagridio/dev-dashboard/pkg/binarystore"
 	"github.com/diagridio/dev-dashboard/pkg/containerruntime"
 	"github.com/diagridio/dev-dashboard/pkg/controlplane"
@@ -40,6 +42,9 @@ type serveDeps struct {
 	// ComposeEnv returns the compose endpoint/mount context from the last
 	// compose scan; nil when compose discovery is disabled (tests, no runtime).
 	ComposeEnv func() discovery.ComposeEnv
+	// TestcontainersEnv returns the container network context from the last
+	// Testcontainers scan; nil when that scanner is disabled.
+	TestcontainersEnv func() discovery.TestcontainersEnv
 	// ContainerLogs streams `docker logs -f` for a container id; nil when no
 	// container runtime is available.
 	ContainerLogs func(ctx context.Context, containerID string) (<-chan string, error)
@@ -77,6 +82,14 @@ type serveDeps struct {
 	// filesystem (testcontainers-extracted component YAML); nil when the
 	// testcontainers scanner is disabled (aspire mode, tests).
 	ExtraResources func() []resources.Resource
+	// TestcontainersFiles supplies the component files extracted from
+	// Testcontainers daprd containers, for actor store matching only (never
+	// detection or election); nil when that scanner is disabled.
+	TestcontainersFiles func() []discovery.ExtractedFile
+	// AspireContainer is set when the dashboard runs as a container in aspire
+	// mode; the reconciler then reaches loopback store addresses through
+	// host.docker.internal.
+	AspireContainer bool
 }
 
 // tcExtraResources adapts the testcontainers scanner's extracted files into
@@ -124,7 +137,8 @@ func assembleOptions(ctx context.Context, deps serveDeps, dist fs.FS) (server.Op
 
 	// Build the reconciler that owns all apps-derived state (resource paths,
 	// detected state stores, active-store election) plus the registry and pool.
-	rc := newReconciler(ctx, appsSvc, deps.Namespace, deps.HomeDir, deps.StateStorePath, deps.HTTPClient, registry, pool, deps.ComposeEnv, deps.ResourcesPaths)
+	rc := newReconciler(ctx, appsSvc, deps.Namespace, deps.HomeDir, deps.StateStorePath, deps.HTTPClient, registry, pool, deps.ComposeEnv, deps.ResourcesPaths, deps.TestcontainersEnv, deps.TestcontainersFiles)
+	rc.aspireContainer = deps.AspireContainer
 
 	// Seed once synchronously from the boot snapshot so the first request is
 	// correct. Best-effort: an empty/failed list yields an empty derived state.
@@ -162,6 +176,7 @@ func assembleOptions(ctx context.Context, deps serveDeps, dist fs.FS) (server.Op
 		TelemetryEnabled: deps.TelemetryEnabled,
 		UpdateCheck:      deps.UpdateCheck,
 		BinaryStore:      binarystore.New(decorated, rc.sidecarPool),
+		Actors:           actors.NewService(decorated, rc.sidecarPool, actors.NewConfigReader(&http.Client{}, 60*time.Second), rc.StateFor, rc.ActorStoreFor, &http.Client{Timeout: 30 * time.Second}),
 		AllowNonLoopback: deps.AllowNonLoopback,
 		AllowedHosts:     deps.AllowedHosts,
 		ListenPort:       deps.ListenPort,
