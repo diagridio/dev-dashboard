@@ -87,18 +87,27 @@ describe('openItems', () => {
     expect(retry?.name).toBe('Child')
   })
 
-  it('ignores completed pairs, EventRaised rows and superseded timer ends', () => {
+  it('ignores completed pairs and EventRaised rows', () => {
     const asc = [
       ev('TaskScheduled', 1, 0, { name: 'A' }),
       ev('TaskCompleted', 2, 10, { scheduledId: 1 }),
-      ev('EventRaised', 3, 20, { name: 'approve' }),
-      ev('TimerCreated', 4, 30, {
+      ev('EventRaised', 3, 20, { name: 'other' }),
+    ]
+    expect(items(asc)).toEqual([])
+  })
+
+  it('treats a wait the event ended as closed, and its superseded TimerFired as no item', () => {
+    const asc = [
+      ev('TimerCreated', 1, 0, {
         timerOrigin: { kind: 'externalEvent', eventName: 'approve' },
         fireAt: iso(9000),
       }),
-      ev('TimerFired', 5, 9000, { scheduledId: 4 }),
+      ev('EventRaised', -1, 20, { name: 'approve' }),
+      ev('TimerFired', -1, 9000, { scheduledId: 1 }),
     ]
-    expect(items(asc)).toEqual([])
+    const index = buildPairIndex(asc)
+    expect(index.get(2)?.endReason).toBe('superseded')
+    expect(openItems(asc, index)).toEqual([])
   })
 })
 
