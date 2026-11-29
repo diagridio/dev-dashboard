@@ -65,6 +65,7 @@ func (rc *reconciler) ActorStoreFor(in discovery.Instance) actors.StoreRef {
 		return rc.containerActorStore(loaded)
 	}
 
+	own := actorOwnPaths(in)
 	entries := rc.registry.List()
 	det := rc.detectRegistry(entries)
 	connected := map[string]bool{}
@@ -81,7 +82,7 @@ func (rc *reconciler) ActorStoreFor(in discovery.Instance) actors.StoreRef {
 			continue
 		}
 		switch {
-		case e.Source != SourceManual && pathUnder(comp.Path, in.ResourcePaths):
+		case e.Source != SourceManual && pathUnder(comp.Path, own):
 			return actors.StoreRef{ID: e.ID, Name: e.Name, OK: true}
 		case e.Source == SourceManual || rc.explicitFile(comp.Path):
 			if explicit == nil {
@@ -105,9 +106,20 @@ func (rc *reconciler) ActorStoreFor(in discovery.Instance) actors.StoreRef {
 		return actors.StoreRef{ID: tcStoreID(comp.Path), Name: comp.Name, OK: true}
 	}
 	if notOwnName != "" {
-		return actors.StoreRef{Name: notOwnName, Hint: notOwnHint(notOwnName, notOwnPaths, in.ResourcePaths)}
+		return actors.StoreRef{Name: notOwnName, Hint: notOwnHint(notOwnName, notOwnPaths, own)}
 	}
 	return actors.StoreRef{Name: firstName(loaded, connected)}
+}
+
+// actorOwnPaths returns the paths whose components count as the app's own:
+// the resource paths the Dapr CLI reports, else the ones read from a
+// standalone daprd's command line (a plain `dapr run` loads
+// ~/.dapr/components without the CLI reporting it).
+func actorOwnPaths(in discovery.Instance) []string {
+	if len(in.ResourcePaths) > 0 {
+		return in.ResourcePaths
+	}
+	return in.DaprdResourcePaths
 }
 
 // containerActorStore matches the app's actor store without a registry

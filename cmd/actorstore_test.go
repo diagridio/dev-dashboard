@@ -180,6 +180,118 @@ func TestActorStoreOwnBeatsSameNamed(t *testing.T) {
 	require.Empty(t, ref.Hint)
 }
 
+// TestActorStoreDaprRunDefaultIsOwn: a plain `dapr run` app reports no
+// ResourcePaths (the Dapr CLI leaves daprd's default out) but the standalone
+// scanner reads daprd's default ~/.dapr/components into DaprdResourcePaths,
+// so the statestore there is its own and is used. A same-named statestore
+// elsewhere isn't.
+func TestActorStoreDaprRunDefaultIsOwn(t *testing.T) {
+	home := t.TempDir()
+	defaults := filepath.Join(home, ".dapr", "components")
+	global := seedActorYAML(t, defaults, "statestore")
+	other := seedActorYAML(t, filepath.Join(t.TempDir(), "resources"), "statestore")
+	reg := LoadRegistry(home)
+	require.NoError(t, reg.UpsertAuto(ConnEntry{Name: "statestore", Type: "state.sqlite", Path: other}))
+	require.NoError(t, reg.UpsertAuto(ConnEntry{Name: "statestore", Type: "state.sqlite", Path: global}))
+	rc := newActorStoreRC(t, reg)
+
+	ref := rc.ActorStoreFor(discovery.Instance{
+		Source:             discovery.SourceStandalone,
+		Components:         stateComps("statestore"),
+		DaprdResourcePaths: []string{defaults},
+	})
+	require.True(t, ref.OK, ref.Hint)
+	require.Equal(t, "statestore", ref.Name)
+	require.Equal(t, entryID(SourceAuto, normPath(global)), ref.ID)
+	require.Empty(t, ref.Hint)
+}
+
+// TestActorStoreCLIPathsBeatDaprdPaths: when the CLI reports resource paths,
+// they decide what is own; DaprdResourcePaths is ignored.
+func TestActorStoreCLIPathsBeatDaprdPaths(t *testing.T) {
+	home := t.TempDir()
+	defaults := filepath.Join(home, ".dapr", "components")
+	appDir := filepath.Join(t.TempDir(), "resources")
+	global := seedActorYAML(t, defaults, "statestore")
+	reg := LoadRegistry(home)
+	require.NoError(t, reg.UpsertAuto(ConnEntry{Name: "statestore", Type: "state.sqlite", Path: global}))
+	rc := newActorStoreRC(t, reg)
+
+	ref := rc.ActorStoreFor(discovery.Instance{
+		Components:         stateComps("statestore"),
+		ResourcePaths:      []string{appDir},
+		DaprdResourcePaths: []string{defaults},
+	})
+	require.False(t, ref.OK)
+	require.Contains(t, ref.Hint, appDir)
+	require.NotContains(t, ref.Hint, "the app's resource paths: "+defaults)
+}
+
+// TestActorStoreNotOwnHintNamesDaprdPaths: for a plain `dapr run` app whose
+// daprd loads a path with no flagged statestore, the hint says where the
+// dashboard looked (daprd's paths), not "no resource paths".
+func TestActorStoreNotOwnHintNamesDaprdPaths(t *testing.T) {
+	home := t.TempDir()
+	daprdDir := filepath.Join(t.TempDir(), "daprd-components")
+	other := seedActorYAML(t, filepath.Join(t.TempDir(), "elsewhere"), "statestore")
+	reg := LoadRegistry(home)
+	require.NoError(t, reg.UpsertAuto(ConnEntry{Name: "statestore", Type: "state.sqlite", Path: other}))
+	rc := newActorStoreRC(t, reg)
+
+	ref := rc.ActorStoreFor(discovery.Instance{
+		Source:             discovery.SourceStandalone,
+		Components:         stateComps("statestore"),
+		DaprdResourcePaths: []string{daprdDir},
+	})
+	require.False(t, ref.OK)
+	require.Contains(t, ref.Hint, daprdDir)
+	require.NotContains(t, ref.Hint, "reports no resource paths")
+}
+
+// TestDaprdPathsDoNotChangeElection: a plain `dapr run` app (CLI reports no
+// ResourcePaths; daprd loads ~/.dapr/components) runs next to an app with its
+// own --resources-path. Both load a flagged "statestore". The workflow store
+// election must still pick the other app's own store, as it did before
+// DaprdResourcePaths existed, while actor matching gives the plain app the
+// ~/.dapr/components store as its own.
+func TestDaprdPathsDoNotChangeElection(t *testing.T) {
+	home := t.TempDir()
+	defaults := filepath.Join(home, ".dapr", "components")
+	appDir := filepath.Join(t.TempDir(), "res")
+	global := seedActorYAML(t, defaults, "statestore")
+	mine := seedActorYAML(t, appDir, "statestore")
+
+	plain := discovery.Instance{
+		AppID: "plain", Source: discovery.SourceStandalone,
+		Components:         stateComps("statestore"),
+		DaprdResourcePaths: []string{defaults},
+	}
+	withRes := discovery.Instance{
+		AppID: "withres", Source: discovery.SourceStandalone,
+		Components:    stateComps("statestore"),
+		ResourcePaths: []string{appDir},
+	}
+
+	_, scanPaths, loaded, appPaths := derivePaths([]discovery.Instance{plain, withRes}, home, "", nil)
+	require.NotContains(t, appPaths, defaults, "daprd-derived paths must not feed the election")
+	comps, err := statestore.Detect(scanPaths)
+	require.NoError(t, err)
+	active := newStoreRegistry(comps, loaded, appPaths).active()
+	require.NotNil(t, active)
+	require.Equal(t, normPath(mine), normPath(active.Path), "workflow store must stay the other app's own store")
+
+	reg := LoadRegistry(home)
+	require.NoError(t, reg.UpsertAuto(ConnEntry{Name: "statestore", Type: "state.sqlite", Path: global}))
+	require.NoError(t, reg.UpsertAuto(ConnEntry{Name: "statestore", Type: "state.sqlite", Path: mine}))
+	rc := newActorStoreRC(t, reg)
+	ref := rc.ActorStoreFor(plain)
+	require.True(t, ref.OK, ref.Hint)
+	require.Equal(t, entryID(SourceAuto, normPath(global)), ref.ID)
+	ref = rc.ActorStoreFor(withRes)
+	require.True(t, ref.OK, ref.Hint)
+	require.Equal(t, entryID(SourceAuto, normPath(mine)), ref.ID)
+}
+
 // TestActorStoreNotOwnIsNotUsed: the only statestore candidate sits outside the
 // app's resource paths, so it isn't used and the hint says what to do.
 func TestActorStoreNotOwnIsNotUsed(t *testing.T) {

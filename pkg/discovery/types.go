@@ -78,13 +78,16 @@ type Instance struct {
 	Created         string   `json:"created"` // local time string
 	RunTemplate     string   `json:"runTemplate"`
 	ResourcePaths   []string `json:"resourcePaths"`
-	ConfigPath      string   `json:"configPath"`
-	AppLogPath      string   `json:"appLogPath"`
-	DaprdLogPath    string   `json:"daprdLogPath"`
-	AppLogFormat    string   `json:"appLogFormat,omitempty"`   // "" / "plain" / "dcp"
-	DaprdLogFormat  string   `json:"daprdLogFormat,omitempty"` // "" / "plain" / "dcp"
-	Command         string   `json:"command"`
-	RuntimeVersion  string   `json:"runtimeVersion"` // from metadata; "" if unavailable
+	// DaprdResourcePaths: see ScanResult.DaprdResourcePaths. Actor store
+	// matching only.
+	DaprdResourcePaths []string `json:"daprdResourcePaths,omitempty"`
+	ConfigPath         string   `json:"configPath"`
+	AppLogPath         string   `json:"appLogPath"`
+	DaprdLogPath       string   `json:"daprdLogPath"`
+	AppLogFormat       string   `json:"appLogFormat,omitempty"`   // "" / "plain" / "dcp"
+	DaprdLogFormat     string   `json:"daprdLogFormat,omitempty"` // "" / "plain" / "dcp"
+	Command            string   `json:"command"`
+	RuntimeVersion     string   `json:"runtimeVersion"` // from metadata; "" if unavailable
 	// MetadataAppID is the app id the sidecar reports in /v1.0/metadata. It
 	// can differ from AppID (a contract label) and is what state keys use.
 	MetadataAppID      string         `json:"metadataAppId,omitempty"`

@@ -40,9 +40,15 @@ type ScanResult struct {
 	Created       time.Time
 	RunTemplate   string
 	ResourcePaths []string
-	ConfigPath    string
-	Command       string
-	AppProtocol   string
+	// DaprdResourcePaths are the resources paths a standalone daprd loads,
+	// read from its own command line (--resources-path / --components-path,
+	// else daprd's default ~/.dapr/components). Set only when the Dapr CLI
+	// reports no ResourcePaths. Used for actor store matching only, never for
+	// the store election or the State page.
+	DaprdResourcePaths []string
+	ConfigPath         string
+	Command            string
+	AppProtocol        string
 
 	// Source is SourceStandalone (process table) or SourceCompose (containers).
 	Source             string
@@ -222,7 +228,7 @@ func (s *service) enrich(ctx context.Context, r ScanResult) Instance {
 	in := Instance{
 		AppID: r.AppID, InstanceKey: r.Key(), HTTPPort: r.HTTPPort, GRPCPort: r.GRPCPort, AppPort: r.AppPort,
 		DaprdPID: r.DaprdPID, CLIPID: r.CLIPID, RunTemplate: r.RunTemplate,
-		ResourcePaths: r.ResourcePaths, ConfigPath: r.ConfigPath, Command: r.Command,
+		ResourcePaths: r.ResourcePaths, DaprdResourcePaths: r.DaprdResourcePaths, ConfigPath: r.ConfigPath, Command: r.Command,
 		AppProtocol: r.AppProtocol,
 		Age:         humanAge(r.Created),
 		Runtime:     InferRuntime(r.Command), Health: HealthUnknown,
