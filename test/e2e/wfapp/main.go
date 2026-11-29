@@ -19,12 +19,26 @@ import (
 	"github.com/dapr/go-sdk/client"
 )
 
-const instanceID = "e2e-order-1"
+const (
+	instanceID         = "e2e-order-1"
+	approvalInstanceID = "e2e-approval-1"
+)
 
 // OrderWorkflow calls one activity and returns its result.
 func OrderWorkflow(ctx *workflow.WorkflowContext) (any, error) {
 	var out string
 	if err := ctx.CallActivity(Notify, workflow.WithActivityInput("order")).Await(&out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// ApprovalWorkflow waits for an "approve" external event with no timeout and
+// returns its payload. The runtime stores the wait as a TimerCreated with an
+// external-event origin and no fire time.
+func ApprovalWorkflow(ctx *workflow.WorkflowContext) (any, error) {
+	var out string
+	if err := ctx.WaitForExternalEvent("approve", -1).Await(&out); err != nil {
 		return nil, err
 	}
 	return out, nil
@@ -67,6 +81,9 @@ func main() {
 	if err := r.AddWorkflow(OrderWorkflow); err != nil {
 		log.Fatalf("register workflow: %v", err)
 	}
+	if err := r.AddWorkflow(ApprovalWorkflow); err != nil {
+		log.Fatalf("register workflow: %v", err)
+	}
 	if err := r.AddActivity(Notify); err != nil {
 		log.Fatalf("register activity: %v", err)
 	}
@@ -87,6 +104,23 @@ func main() {
 	}
 	if _, err := wc.WaitForWorkflowCompletion(ctx, id); err != nil {
 		log.Fatalf("wait: %v", err)
+	}
+
+	// Start the approval workflow and let it reach its wait before raising the
+	// event; if the event is buffered first, the SDK writes no timer.
+	approvalID, err := wc.ScheduleWorkflow(ctx, "ApprovalWorkflow", workflow.WithInstanceID(approvalInstanceID))
+	if err != nil {
+		log.Fatalf("schedule approval: %v", err)
+	}
+	if _, err := wc.WaitForWorkflowStart(ctx, approvalID); err != nil {
+		log.Fatalf("wait for approval start: %v", err)
+	}
+	time.Sleep(1 * time.Second)
+	if err := wc.RaiseEvent(ctx, approvalID, "approve", workflow.WithEventPayload("ok")); err != nil {
+		log.Fatalf("raise event: %v", err)
+	}
+	if _, err := wc.WaitForWorkflowCompletion(ctx, approvalID); err != nil {
+		log.Fatalf("wait for approval: %v", err)
 	}
 
 	// Brief grace period so the runtime flushes final state to the store.
