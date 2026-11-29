@@ -345,7 +345,68 @@ func TestActorStoreContainerPostureResourcesPath(t *testing.T) {
 	require.Contains(t, ref.Hint, "DEVDASHBOARD_STATESTORE_FILE")
 	require.Contains(t, ref.Hint, "DEVDASHBOARD_RESOURCES_PATH")
 
-	// The resources-path store never enters the election or the store list.
-	require.Nil(t, rc.activeComponent())
-	require.Empty(t, rc.Stores())
+	// Reconcile with no apps: the actor-store match didn't add the
+	// resources-path store to the election or the store list.
+	rc.reconcile(nil, "fp")
+	for _, s := range rc.Stores() {
+		require.NotEqual(t, comp, s.Path, "the matched store must not be listed")
+	}
+	if active := rc.activeComponent(); active != nil {
+		require.NotEqual(t, comp, active.Path, "the matched store must not be elected")
+	}
+}
+
+// TestActorStoreExplicitBeatsTestcontainers: a manual connection, or the
+// --statestore / DEVDASHBOARD_STATESTORE_FILE component, beats the store
+// extracted from the app's Testcontainers daprd container.
+func TestActorStoreExplicitBeatsTestcontainers(t *testing.T) {
+	in := discovery.Instance{
+		Source:        discovery.SourceTestcontainers,
+		Components:    stateComps("statestore"),
+		ResourcePaths: []string{"tc-daprd:/dapr-resources"},
+	}
+	tcEnv, tcFiles := tcFixture()
+	newRC := func(t *testing.T, home, stateFile string, reg *ConnRegistry) *reconciler {
+		pool := newConnPool("default", &http.Client{}, nil, (&fakeOpener{}).open, nil)
+		rc := newReconciler(context.Background(), nil, "default", home, stateFile, &http.Client{}, reg, pool, nil, nil, tcEnv, tcFiles)
+		t.Cleanup(func() { _ = rc.Close() })
+		return rc
+	}
+
+	t.Run("manual connection", func(t *testing.T) {
+		reg := LoadRegistry(t.TempDir())
+		require.NoError(t, reg.Add(ConnEntry{Name: "statestore", Type: "state.redis", Metadata: map[string]string{"actorStateStore": "true"}}))
+		ref := newRC(t, t.TempDir(), "", reg).ActorStoreFor(in)
+		require.True(t, ref.OK, ref.Hint)
+		require.Equal(t, manualID(t, reg, "statestore"), ref.ID)
+		require.False(t, strings.HasPrefix(ref.ID, tcSource+"-"))
+	})
+
+	t.Run("statestore file", func(t *testing.T) {
+		file := seedActorYAML(t, filepath.Join(t.TempDir(), "elsewhere"), "statestore")
+		reg := LoadRegistry(t.TempDir())
+		require.NoError(t, reg.UpsertAuto(ConnEntry{Name: "statestore", Type: "state.sqlite", Path: file}))
+		ref := newRC(t, t.TempDir(), file, reg).ActorStoreFor(in)
+		require.True(t, ref.OK, ref.Hint)
+		require.Equal(t, entryID(SourceAuto, normPath(file)), ref.ID)
+	})
+}
+
+// TestActorStoreNotOwnHintWhenOwnUnflagged: the hint is accurate when the app's
+// own same-named store exists but isn't flagged actorStateStore.
+func TestActorStoreNotOwnHintWhenOwnUnflagged(t *testing.T) {
+	home := t.TempDir()
+	appDir := filepath.Join(t.TempDir(), "resources")
+	global := seedActorYAML(t, filepath.Join(home, ".dapr", "components"), "statestore")
+	mine := seedFlaggedYAML(t, appDir, "statestore", "\"false\"")
+	reg := LoadRegistry(home)
+	require.NoError(t, reg.UpsertAuto(ConnEntry{Name: "statestore", Type: "state.sqlite", Path: global}))
+	require.NoError(t, reg.UpsertAuto(ConnEntry{Name: "statestore", Type: "state.sqlite", Path: mine}))
+	rc := newActorStoreRC(t, reg)
+
+	ref := rc.ActorStoreFor(discovery.Instance{Components: stateComps("statestore"), ResourcePaths: []string{appDir}})
+	require.False(t, ref.OK)
+	require.Contains(t, ref.Hint, global)
+	require.NotContains(t, ref.Hint, "the only")
+	require.Contains(t, ref.Hint, "flagged actorStateStore")
 }

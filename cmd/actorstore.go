@@ -57,12 +57,11 @@ func (rc *reconciler) ActorStoreFor(in discovery.Instance) actors.StoreRef {
 		return actors.StoreRef{}
 	}
 
-	// Testcontainers: components extracted from the app's own daprd container.
-	if comp, ok := rc.tcActorComponent(in, loaded); ok {
-		return actors.StoreRef{ID: tcStoreID(comp.Path), Name: comp.Name, OK: true}
-	}
-
 	if rc.registry == nil {
+		// Container posture: no registry, so no manual connections.
+		if comp, ok := rc.tcActorComponent(in, loaded); ok {
+			return actors.StoreRef{ID: tcStoreID(comp.Path), Name: comp.Name, OK: true}
+		}
 		return rc.containerActorStore(loaded)
 	}
 
@@ -99,6 +98,11 @@ func (rc *reconciler) ActorStoreFor(in discovery.Instance) actors.StoreRef {
 	}
 	if explicit != nil {
 		return *explicit
+	}
+	// Testcontainers: components extracted from the app's own daprd container.
+	// Explicit settings above still win over them.
+	if comp, ok := rc.tcActorComponent(in, loaded); ok {
+		return actors.StoreRef{ID: tcStoreID(comp.Path), Name: comp.Name, OK: true}
 	}
 	if notOwnName != "" {
 		return actors.StoreRef{Name: notOwnName, Hint: notOwnHint(notOwnName, notOwnPaths, in.ResourcePaths)}
@@ -139,9 +143,10 @@ func notOwnHint(name string, found, resPaths []string) string {
 		where = "the app's resource paths: " + strings.Join(resPaths, ", ")
 	}
 	return fmt.Sprintf(
-		"This app's sidecar loaded the state component %q, but the only %q the dashboard found isn't the app's own (found %s; %s). "+
-			"It isn't used, so another store's data isn't shown here. Point --statestore or DEVDASHBOARD_STATESTORE_FILE at the app's component file.",
-		name, name, strings.Join(found, ", "), where)
+		"This app's sidecar loaded the state component %q, but the dashboard found it only outside the app's own resources (found %s), "+
+			"and no %q under the app's resources is flagged actorStateStore (%s). "+
+			"The outside one isn't used, so another store's data isn't shown here. Point --statestore or DEVDASHBOARD_STATESTORE_FILE at the app's component file.",
+		name, strings.Join(found, ", "), name, where)
 }
 
 // firstName returns the alphabetically first loaded name not in skip, or the

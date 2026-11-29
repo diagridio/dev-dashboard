@@ -161,54 +161,65 @@ func TestServeMountsActorRoutes(t *testing.T) {
 // actor store feeds actor store matching only. The store list and the elected
 // active store are the same with and without it.
 func TestTestcontainersActorStoreLeavesElection(t *testing.T) {
-	home := t.TempDir()
-	seedActorYAML(t, filepath.Join(home, ".dapr", "components"), "statestore")
-	tcApp := discovery.Instance{
-		AppID:         "tc-app",
-		Source:        discovery.SourceTestcontainers,
-		Components:    stateComps("statestore"),
-		ResourcePaths: []string{"tc-daprd:/dapr-resources"},
-	}
-	apps := staticApps{instances: []discovery.Instance{tcApp}}
-
-	type row struct {
-		ID, Name, Type, Source, Path, Connection string
-		Active                                   bool
-	}
-	run := func(withTC bool) ([]row, *reconciler) {
-		deps := serveDeps{
-			Namespace:  "default",
-			Apps:       apps,
-			HomeDir:    home,
-			HTTPClient: &http.Client{Timeout: time.Second},
-		}
-		if withTC {
-			deps.TestcontainersEnv, deps.TestcontainersFiles = tcFixture()
-		}
-		opts, closers := assembleOptions(context.Background(), deps, fstest.MapFS{})
-		t.Cleanup(func() {
-			for _, c := range closers {
-				_ = c()
+	// Same name: the Testcontainers store is named like the registered one.
+	// Different name: it is named differently from the registered one.
+	for _, tc := range []struct{ name, registered string }{
+		{"same name", "statestore"},
+		{"different name", "wfstore"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := t.TempDir()
+			seedActorYAML(t, filepath.Join(home, ".dapr", "components"), tc.registered)
+			tcApp := discovery.Instance{
+				AppID:         "tc-app",
+				Source:        discovery.SourceTestcontainers,
+				Components:    stateComps("statestore"),
+				ResourcePaths: []string{"tc-daprd:/dapr-resources"},
 			}
+			apps := staticApps{instances: []discovery.Instance{tcApp}}
+
+			type row struct {
+				ID, Name, Type, Source, Path, Connection string
+				Active                                   bool
+			}
+			run := func(withTC bool) ([]row, *reconciler) {
+				deps := serveDeps{
+					Namespace:  "default",
+					Apps:       apps,
+					HomeDir:    home,
+					HTTPClient: &http.Client{Timeout: time.Second},
+				}
+				if withTC {
+					deps.TestcontainersEnv, deps.TestcontainersFiles = tcFixture()
+				}
+				opts, closers := assembleOptions(context.Background(), deps, fstest.MapFS{})
+				t.Cleanup(func() {
+					for _, c := range closers {
+						_ = c()
+					}
+				})
+				var rows []row
+				for _, s := range opts.Stores.Stores() {
+					rows = append(rows, row{s.ID, s.Name, s.Type, s.Source, s.Path, s.Connection, s.Active})
+				}
+				return rows, opts.Stores.(*reconciler)
+			}
+
+			without, rcWithout := run(false)
+			with, rcWith := run(true)
+			require.NotEmpty(t, without)
+			require.Equal(t, without, with)
+			require.NotNil(t, rcWithout.activeComponent())
+			require.NotNil(t, rcWith.activeComponent())
+			require.Equal(t, identity(rcWithout.activeComponent()), identity(rcWith.activeComponent()))
+			for _, r := range with {
+				require.NotContains(t, r.Path, "tc-daprd", "an extracted store must never be listed")
+			}
+
+			// The files are wired: the Testcontainers app's actor store is its own.
+			ref := rcWith.ActorStoreFor(tcApp)
+			require.True(t, ref.OK, ref.Hint)
+			require.True(t, strings.HasPrefix(ref.ID, tcSource))
 		})
-		var rows []row
-		for _, s := range opts.Stores.Stores() {
-			rows = append(rows, row{s.ID, s.Name, s.Type, s.Source, s.Path, s.Connection, s.Active})
-		}
-		return rows, opts.Stores.(*reconciler)
 	}
-
-	without, rcWithout := run(false)
-	with, rcWith := run(true)
-	require.NotEmpty(t, without)
-	require.Equal(t, without, with)
-	require.Equal(t, identity(rcWithout.activeComponent()), identity(rcWith.activeComponent()))
-	for _, r := range with {
-		require.NotContains(t, r.Path, "tc-daprd", "an extracted store must never be listed")
-	}
-
-	// The files are wired: the Testcontainers app's actor store is its own.
-	ref := rcWith.ActorStoreFor(tcApp)
-	require.True(t, ref.OK, ref.Hint)
-	require.True(t, strings.HasPrefix(ref.ID, tcSource))
 }
