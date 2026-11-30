@@ -487,12 +487,99 @@ func TestStateKeysUseMetadataAppID(t *testing.T) {
 	if _, err := svc.Actor(context.Background(), "orders", "Deck", "d1"); err != nil {
 		t.Fatal(err)
 	}
-	if len(store.queries) != 2 {
+	if len(store.queries) != 4 {
 		t.Fatalf("queries: %+v", store.queries)
 	}
 	for _, q := range store.queries {
 		if q.AppID != "orderservice" {
 			t.Fatalf("state service asked for %q, want orderservice", q.AppID)
+		}
+	}
+}
+
+func nextTestSvc(t *testing.T, store *fakeStore) *Service {
+	t.Helper()
+	return newTestService(t, &svcSched{}, store, nil, func(b discovery.Instance) []discovery.Instance {
+		b.Actors = []discovery.ActorType{{Type: "Cart", Count: 1}}
+		return []discovery.Instance{b}
+	})
+}
+
+func TestTypeNextIDs(t *testing.T) {
+	store := &fakeStore{items: []state.Item{
+		{Key: "app||actors-next:Cart:a:cart", LogicalKey: "actors-next:Cart:a:cart"},
+		{Key: "app||actors-next:Cart:b%20c:pings", LogicalKey: "actors-next:Cart:b%20c:pings"},
+	}}
+	d, err := nextTestSvc(t, store).Type(context.Background(), "orders", "Cart")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.IDs) != 2 || d.IDs[0].ID != "a" || d.IDs[1].ID != "b c" || strings.Join(d.IDs[1].Sources, ",") != "state" {
+		t.Fatalf("ids: %+v", d.IDs)
+	}
+	if d.Scheme != "actors-next" {
+		t.Fatalf("scheme: %q", d.Scheme)
+	}
+}
+
+func TestTypeSchemeMixed(t *testing.T) {
+	store := &fakeStore{items: []state.Item{
+		{LogicalKey: "Cart||a||cart"},
+		{LogicalKey: "actors-next:Cart:a:pings"},
+	}}
+	d, err := nextTestSvc(t, store).Type(context.Background(), "orders", "Cart")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.IDs) != 1 || d.IDs[0].ID != "a" || d.IDs[0].StateKeys != 2 || d.Scheme != "mixed" {
+		t.Fatalf("detail: %+v", d)
+	}
+}
+
+func TestActorNextState(t *testing.T) {
+	store := &fakeStore{items: []state.Item{
+		{Key: "app||actors-next:Cart:b%20c:pings", LogicalKey: "actors-next:Cart:b%20c:pings"},
+		{Key: "app||actors-next:Cart:a:cart", LogicalKey: "actors-next:Cart:a:cart"},
+	}}
+	d, err := nextTestSvc(t, store).Actor(context.Background(), "orders", "Cart", "b c")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.State) != 1 || d.State[0].Name != "pings" || d.State[0].Scheme != "actors-next" || d.State[0].Key != "app||actors-next:Cart:b%20c:pings" || d.Scheme != "actors-next" {
+		t.Fatalf("state: %+v scheme %q", d.State, d.Scheme)
+	}
+	if got := store.queries[len(store.queries)-1].Search; got != "actors-next:Cart:b%20c:" {
+		t.Fatalf("search: %q", got)
+	}
+	js := mustJSON(t, d)
+	if !strings.Contains(js, `"name":"pings"`) || !strings.Contains(js, `"scheme":"actors-next"`) {
+		t.Fatalf("json: %s", js)
+	}
+}
+
+func TestActorClassicUnchanged(t *testing.T) {
+	it := state.Item{Key: "app||Cart||a||count", LogicalKey: "Cart||a||count", Kind: "actor", Preview: "3"}
+	d, err := nextTestSvc(t, &fakeStore{items: []state.Item{it}}).Actor(context.Background(), "orders", "Cart", "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.State) != 1 || d.State[0].Name != "count" || d.State[0].Scheme != "classic" || d.State[0].Item != it || d.Scheme != "classic" {
+		t.Fatalf("state: %+v scheme %q", d.State, d.Scheme)
+	}
+}
+
+func TestScanSchemesBudget(t *testing.T) {
+	store := &fakeStore{endless: true}
+	items, truncated, err := scanSchemes(context.Background(), store, "orders", "Deck||", "actors-next:Deck:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !truncated || len(items) == 0 {
+		t.Fatalf("truncated %v items %d", truncated, len(items))
+	}
+	for _, q := range store.queries {
+		if q.Search != "Deck||" {
+			t.Fatalf("next search ran: %+v", q)
 		}
 	}
 }

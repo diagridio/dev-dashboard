@@ -86,11 +86,13 @@ func TestActorTypeRoute(t *testing.T) {
 }
 
 func TestActorDetailRouteDecodesParams(t *testing.T) {
-	f := &fakeActors{actor: actors.ActorDetail{Type: "Deck", ID: "a/b"}}
+	f := &fakeActors{actor: actors.ActorDetail{Type: "Deck", ID: "a/b", Scheme: "actors-next", State: []actors.ActorStateItem{{Name: "cards", Scheme: "actors-next"}}}}
 	res, body := get(t, actorsRouter(f), "/orders-1/Deck/a%2Fb")
 	require.Equal(t, http.StatusOK, res.StatusCode)
 	require.Equal(t, []string{"orders-1", "Deck", "a/b"}, f.gotArgs)
 	require.Contains(t, body, `"id":"a/b"`)
+	require.Contains(t, body, `"scheme":"actors-next"`)
+	require.Contains(t, body, `"name":"cards","scheme":"actors-next"`)
 }
 
 func TestActorDetailRouteDecodesOnce(t *testing.T) {
