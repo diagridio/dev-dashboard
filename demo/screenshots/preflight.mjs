@@ -5,6 +5,7 @@ export const DEMO_APPS = [
   { name: 'engineering', url: 'http://localhost:6001' },
   { name: 'bridge', url: 'http://localhost:6002' },
   { name: 'sickbay', url: 'http://localhost:6003' },
+  { name: 'transporter', url: 'http://localhost:6004' },
 ]
 
 /**

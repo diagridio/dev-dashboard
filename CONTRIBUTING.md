@@ -130,7 +130,7 @@ Testcontainers-managed sidecar itself.
 
 ### Running the Enterprise demo
 
-`demo/` holds three small Dapr apps (Go, .NET and Python), themed as the Enterprise's diagnostics
+`demo/` holds four small Dapr apps (Go, two .NET and Python), themed as the Enterprise's diagnostics
 system, that put fixed data on every dashboard page. Use it to test the UI by hand and to
 regenerate the screenshots in the README. It needs Dapr 1.19, Go, .NET 10, Python with `uv`, and
 Node.js. [`demo/README.md`](demo/README.md) lists the exact versions and has the full steps.
@@ -140,7 +140,7 @@ Start from a clean environment: stop every other Dapr app, and flush the `dapr i
 apps' workflows and records show up on the pages and in the screenshots.
 
 ```sh
-make demo          # terminal 1: runs the three apps with dapr run -f
+make demo          # terminal 1: runs the four apps with dapr run -f
 make build         # terminal 2: build and start the dashboard
 DEVDASHBOARD_TELEMETRY_OPTOUT=true ./bin/diagrid-dev-dashboard --mode dapr-run
 
