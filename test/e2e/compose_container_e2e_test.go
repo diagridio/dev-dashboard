@@ -151,6 +151,8 @@ func TestComposeContainerPosture(t *testing.T) {
 		body, status = getJSON(t, base, "/api/workflows/wfapp/e2e-order-1")
 		require.Equalf(t, http.StatusOK, status, "detail: %s", body)
 		require.Contains(t, body, `"status":"Completed"`)
+		// The approval workflow's external-event wait, read over gRPC.
+		requireApprovalWait(t, base, "wfapp", 60*time.Second)
 
 		// Components: from the mounted resources path.
 		body, _ = getJSON(t, base, "/api/resources/?kind=component")
@@ -237,6 +239,9 @@ func TestComposeContainerPosture(t *testing.T) {
 		body, _ = getJSON(t, base, "/api/workflows/stats")
 		require.NoError(t, json.Unmarshal([]byte(body), &stats))
 		require.Equal(t, len(list.Items), stats.Total, "stats must not double-count")
+
+		// The approval workflow's external-event wait, with the store mounted.
+		requireApprovalWait(t, base, "wfapp", 60*time.Second)
 	})
 
 	t.Run("SidecarDownStoreMounted", func(t *testing.T) {
@@ -251,6 +256,8 @@ func TestComposeContainerPosture(t *testing.T) {
 			body, status := getJSON(t, base, "/api/workflows/wfapp/e2e-order-1")
 			return status == http.StatusOK && strings.Contains(body, `"status":"Completed"`)
 		})
+		// The store fallback decodes the approval wait the same way.
+		requireApprovalWait(t, base, "wfapp", 30*time.Second)
 	})
 }
 

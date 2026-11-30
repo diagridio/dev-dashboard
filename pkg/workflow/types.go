@@ -44,15 +44,26 @@ type FailureDetails struct {
 }
 
 type HistoryEvent struct {
-	SequenceID     int32           `json:"sequenceId"`
-	Timestamp      time.Time       `json:"timestamp"`
-	Type           string          `json:"type"`
-	Name           string          `json:"name,omitempty"`
-	InstanceID     string          `json:"instanceId,omitempty"`  // child instance id for SubOrchestrationCreated
-	ScheduledID    *int32          `json:"scheduledId,omitempty"` // start event's EventId; set on completion/fired events
-	Input          *string         `json:"input,omitempty"`
-	Output         *string         `json:"output,omitempty"`
-	FailureDetails *FailureDetails `json:"failureDetails,omitempty"` // set on TaskFailed / SubOrchestrationFailed / ExecutionFailed
+	SequenceID      int32           `json:"sequenceId"`
+	Timestamp       time.Time       `json:"timestamp"`
+	Type            string          `json:"type"`
+	Name            string          `json:"name,omitempty"`
+	InstanceID      string          `json:"instanceId,omitempty"`  // child instance id for SubOrchestrationCreated
+	ScheduledID     *int32          `json:"scheduledId,omitempty"` // start event's EventId; set on completion/fired events
+	Input           *string         `json:"input,omitempty"`
+	Output          *string         `json:"output,omitempty"`
+	FailureDetails  *FailureDetails `json:"failureDetails,omitempty"`  // set on TaskFailed / SubOrchestrationFailed / ExecutionFailed
+	FireAt          *time.Time      `json:"fireAt,omitempty"`          // TimerCreated: when the timer fires; omitted for the indefinite sentinel
+	TimerOrigin     *TimerOrigin    `json:"timerOrigin,omitempty"`     // TimerCreated: what the SDK created the timer for
+	TaskExecutionID string          `json:"taskExecutionId,omitempty"` // TaskScheduled: identifies the activity across retries
+}
+
+// TimerOrigin says why a timer was created.
+type TimerOrigin struct {
+	Kind            string `json:"kind"`                      // "createTimer" | "externalEvent" | "activityRetry" | "childWorkflowRetry"
+	EventName       string `json:"eventName,omitempty"`       // externalEvent
+	TaskExecutionID string `json:"taskExecutionId,omitempty"` // activityRetry
+	InstanceID      string `json:"instanceId,omitempty"`      // childWorkflowRetry
 }
 
 type ExecutionSummary struct {

@@ -102,6 +102,9 @@ func TestComposeDiscovery(t *testing.T) {
 		body, status := getJSON(t, base, "/api/workflows/")
 		return status == 200 && strings.Contains(body, "e2e-order-1")
 	})
+	// The approval workflow's indefinite external-event wait, read from the
+	// store: its timer origin and the event that ended it.
+	requireApprovalWait(t, base, "wfapp", 60*time.Second)
 
 	t.Run("DataReference", func(t *testing.T) {
 		if !dataRef {

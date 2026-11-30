@@ -107,4 +107,25 @@ func TestDaprWorkflowReadBack(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, workflow.StatusCompleted, ex.Status)
 	require.NotEmpty(t, ex.History)
+
+	// The wfapp also runs an approval workflow that waits on an external
+	// event with no timeout; the runtime records that as a TimerCreated with
+	// an externalEvent origin and no fire time, then an EventRaised.
+	approval, err := svc.Get(context.Background(), "ordersvc", "e2e-approval-1")
+	require.NoError(t, err)
+	require.Equal(t, workflow.StatusCompleted, approval.Status)
+
+	timerIdx, raisedIdx := -1, -1
+	for i, ev := range approval.History {
+		switch {
+		case ev.Type == "TimerCreated" && ev.TimerOrigin != nil && ev.TimerOrigin.Kind == "externalEvent" && timerIdx < 0:
+			timerIdx = i
+			require.Equal(t, "approve", ev.TimerOrigin.EventName)
+			require.Nil(t, ev.FireAt, "no-timeout wait must have no fire time")
+		case ev.Type == "EventRaised" && ev.Name == "approve" && raisedIdx < 0:
+			raisedIdx = i
+		}
+	}
+	require.GreaterOrEqual(t, timerIdx, 0, "expected an externalEvent TimerCreated")
+	require.Greater(t, raisedIdx, timerIdx, "expected EventRaised 'approve' after the timer")
 }

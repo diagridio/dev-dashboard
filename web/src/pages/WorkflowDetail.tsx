@@ -5,7 +5,14 @@ import { useApps } from '../hooks/useApps'
 import { useRemoveWorkflows } from '../hooks/useWorkflowRemoval'
 import { StatusPill } from '../components/StatusPill'
 import { ConfirmRemoveDialog } from '../components/ConfirmRemoveDialog'
-import { elapsed, elapsedTenths, formatOffset, formatDateTime, formatDuration } from '../lib/wallclock'
+import {
+  elapsed,
+  elapsedTenths,
+  formatOffset,
+  formatDateTime,
+  formatDuration,
+  formatWholeSeconds,
+} from '../lib/wallclock'
 import { CodeBlock } from '../components/CodeBlock'
 import { PayloadView } from '../components/PayloadView'
 import { useToast, type ToastHandle } from '../lib/toast'
@@ -14,6 +21,8 @@ import type { WorkflowStatus, WorkflowHistoryEvent, WorkflowFailureDetails } fro
 import { copyText } from '../lib/clipboard'
 import { sortHistoryForDisplay, orderHistoryForDisplay, eventAnchorId, type HistoryOrder } from '../lib/eventOrder'
 import { buildPairIndex, type PairInfo } from '../lib/pairing'
+import { openItems, timerLabel } from '../lib/openItems'
+import { WaitingOn } from '../components/WaitingOn'
 import { getHistoryOrder, setHistoryOrder } from '../lib/prefs'
 
 // ---------------------------------------------------------------------------
@@ -89,6 +98,9 @@ export function EventRow({
   pairSelected,
   isActive,
   onToggleSelect,
+  timerText,
+  openSince,
+  now,
 }: {
   event: WorkflowHistoryEvent
   createdAt: string | undefined
@@ -103,6 +115,11 @@ export function EventRow({
   pairSelected?: boolean
   isActive?: boolean
   onToggleSelect?: () => void
+  /** Timer label shown after the name (TimerCreated rows only). */
+  timerText?: string | null
+  /** Start timestamp of an open start row; set only while the workflow isn't terminal. */
+  openSince?: string
+  now?: number
 }) {
   const offset = formatOffset(createdAt, event.timestamp)
   const dateTime = formatDateTime(event.timestamp) ?? ''
@@ -112,13 +129,28 @@ export function EventRow({
   // not a user-facing event index, so it gets no Event ID tag.
   const eventIdTag = event.sequenceId >= 0 ? `Event ID ${event.sequenceId}` : null
 
+  // A TimerFired for an external-event wait the event already ended: it has no
+  // partner and takes no part in pair hover or selection.
+  const superseded = pair?.endReason === 'superseded'
+  const isOpen = !!pair && pair.role === 'start' && pair.partnerIndex === null && openSince !== undefined
+
   const pairChip = (() => {
     if (!pair) return null
+    if (superseded) {
+      return (
+        <span className="muted" title="The event arrived first, so this timeout no longer applied">
+          timeout no longer needed
+        </span>
+      )
+    }
     const enter = () => onPairHover?.(pair.pairId)
     const leave = () => onPairHover?.(null)
     if (pair.partnerIndex === null) {
       // Running (start with no completion yet) or orphan completion.
       const arrow = pair.role === 'end' ? ' ↑' : ''
+      const since = isOpen
+        ? formatWholeSeconds(Math.max(0, (now ?? Date.now()) - new Date(openSince).getTime()), 'floor')
+        : ''
       return (
         <span
           className="pairchip pending"
@@ -126,7 +158,7 @@ export function EventRow({
           onMouseEnter={enter}
           onMouseLeave={leave}
         >
-          #{pair.pairId}{arrow}
+          #{pair.pairId}{arrow}{since ? ` · ${since}` : ''}
         </span>
       )
     }
@@ -154,10 +186,18 @@ export function EventRow({
       <span className="evtag">{eventIdTag}</span>
     ) : null
 
+  const timerSpan = timerText ? <span className="evtimer muted">{timerText}</span> : null
+  // Go names an external-event wait's timer after the event, and the timer label
+  // already says "wait for event <name>", so don't show the name twice.
+  const waitEventName = event.type === 'TimerCreated' ? event.timerOrigin?.eventName : undefined
+  const nameRepeated =
+    !!event.name && !!waitEventName && waitEventName.toUpperCase() === event.name.toUpperCase()
+  const nameSpan = event.name && !nameRepeated ? <span className="evname">{event.name}</span> : null
+
   const failure: WorkflowFailureDetails | undefined = event.failureDetails
   const hasDetails = !!(event.input || event.output || failure)
 
-  const selectable = !!pair
+  const selectable = !!pair && !superseded
   const onHeaderClick = (e: ReactMouseEvent) => {
     e.preventDefault() // suppress native <details> toggle; selection drives expansion
     onToggleSelect?.()
@@ -170,7 +210,7 @@ export function EventRow({
   }
 
   return (
-    <div id={anchorId} className={`ev${isNewest ? ' reveal' : ''}${pairHovered ? ' pair-hover' : ''}${pairSelected ? ' pair-selected' : ''}`}>
+    <div id={anchorId} className={`ev${isNewest ? ' reveal' : ''}${isOpen ? ' open' : ''}${pairHovered ? ' pair-hover' : ''}${pairSelected ? ' pair-selected' : ''}`}>
       <div className="t">
         <span className="off">{offset}</span>
         <span className="dt">{dateTime}</span>
@@ -184,7 +224,14 @@ export function EventRow({
             <summary onClick={selectable ? onHeaderClick : undefined}>
               <span className="caret">▸</span>
               <span className="evtype">{event.type}</span>
-              {event.name && <span className="evname">{event.name}</span>}
+              {timerText ? (
+                <span className="evnamecell">
+                  {nameSpan}
+                  {timerSpan}
+                </span>
+              ) : (
+                nameSpan
+              )}
               {tagCell}
               <button
                 className="evanchor"
@@ -238,7 +285,8 @@ export function EventRow({
               <span className="caretspace" aria-hidden="true">▸</span>
               <span className="evtype">{event.type}</span>
               <div className="evnamecell">
-                {event.name && <span className="evname">{event.name}</span>}
+                {nameSpan}
+                {timerSpan}
                 {/* Child instance link. The event carries no appId, so we assume the
                     parent's app (correct for same-app sub-orchestrations). */}
                 {event.type === 'SubOrchestrationCreated' && event.instanceId && (
@@ -346,11 +394,19 @@ export function WorkflowDetail() {
   // not on every render (e.g. order toggle, hover state). Must be before early returns
   // to satisfy the Rules of Hooks.
   const _history = execution?.history ?? []
-  const { canonicalIndex, pairIndex } = useMemo(() => {
+  const { canonicalIndex, pairIndex, open, openIndexes } = useMemo(() => {
     const ascending = sortHistoryForDisplay(_history)
     const ci = new Map<WorkflowHistoryEvent, number>()
     ascending.forEach((e, i) => ci.set(e, i))
-    return { canonicalIndex: ci, pairIndex: buildPairIndex(ascending) }
+    const pi = buildPairIndex(ascending, _history)
+    // One open-items result feeds both the Waiting on field and the timeline's open rows.
+    const items = openItems(ascending, pi)
+    return {
+      canonicalIndex: ci,
+      pairIndex: pi,
+      open: items,
+      openIndexes: new Set(items.map((item) => item.index)),
+    }
   }, [_history])
 
   // Scroll to and pulse the row referenced by the URL hash (e.g. #event-2), both
@@ -385,7 +441,8 @@ export function WorkflowDetail() {
       if (m) {
         const idx = Number(m[1])
         const p = pairIndex.get(idx)
-        if (p) setSelection({ pairId: p.pairId, index: idx })
+        // A superseded TimerFired has no partner, so it never selects a pair.
+        if (p && p.endReason !== 'superseded') setSelection({ pairId: p.pairId, index: idx })
       }
     }
     jumpToHash()
@@ -453,6 +510,8 @@ export function WorkflowDetail() {
   const newestEvent =
     orderedHistory.length > 0 ? orderedHistory[orderedHistory.length - 1] : undefined
   const terminal = isTerminal(execution.status)
+  // The page re-renders every second while not terminal (useWallClock).
+  const now = Date.now()
 
   // Metagrid helpers
   const fmt = (ts: string | undefined) => formatDateTime(ts)
@@ -632,6 +691,13 @@ export function WorkflowDetail() {
             )}
           </div>
         </div>
+        <WaitingOn
+          items={open}
+          status={execution.status}
+          now={now}
+          appId={appId ?? execution.appId}
+          store={store}
+        />
       </div>
 
       {/* ------------------------------------------------------------------ */}
@@ -723,6 +789,9 @@ export function WorkflowDetail() {
           {displayHistory.map((event, idx) => {
             const ci = canonicalIndex.get(event) ?? idx
             const pair = pairIndex.get(ci) ?? null
+            // A superseded TimerFired keeps its pair info for its label but takes
+            // no part in pair hover or selection: it has no partner.
+            const linked = pair !== null && pair.endReason !== 'superseded' ? pair : null
             return (
               <EventRow
                 key={ci}
@@ -734,11 +803,14 @@ export function WorkflowDetail() {
                 appId={appId ?? ''}
                 store={store}
                 pair={pair}
-                pairHovered={pair !== null && pair.pairId === hoveredPair}
+                pairHovered={linked !== null && linked.pairId === hoveredPair}
                 onPairHover={setHoveredPair}
-                pairSelected={pair !== null && selection !== null && pair.pairId === selection.pairId}
+                pairSelected={linked !== null && selection !== null && linked.pairId === selection.pairId}
                 isActive={selection !== null && selection.index === ci}
-                onToggleSelect={pair !== null ? () => togglePairSelection(pair.pairId, ci) : undefined}
+                onToggleSelect={linked !== null ? () => togglePairSelection(linked.pairId, ci) : undefined}
+                timerText={timerLabel(event, orderedHistory)}
+                openSince={!terminal && openIndexes.has(ci) ? event.timestamp : undefined}
+                now={now}
               />
             )
           })}
