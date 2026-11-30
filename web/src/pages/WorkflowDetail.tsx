@@ -21,7 +21,7 @@ import type { WorkflowStatus, WorkflowHistoryEvent, WorkflowFailureDetails } fro
 import { copyText } from '../lib/clipboard'
 import { sortHistoryForDisplay, orderHistoryForDisplay, eventAnchorId, type HistoryOrder } from '../lib/eventOrder'
 import { buildPairIndex, type PairInfo } from '../lib/pairing'
-import { openItems, timerLabel } from '../lib/openItems'
+import { openItems, buildTimerLabels } from '../lib/openItems'
 import { WaitingOn } from '../components/WaitingOn'
 import { getHistoryOrder, setHistoryOrder } from '../lib/prefs'
 
@@ -30,6 +30,14 @@ import { getHistoryOrder, setHistoryOrder } from '../lib/prefs'
 // ---------------------------------------------------------------------------
 
 const TERMINAL_STATUSES: WorkflowStatus[] = ['Completed', 'Failed', 'Terminated']
+
+/** Index of the last event of `type` in `events`, or undefined when there is none. */
+function lastIndexOfType(events: WorkflowHistoryEvent[], type: string): number | undefined {
+  for (let i = events.length - 1; i >= 0; i--) {
+    if (events[i].type === type) return i
+  }
+  return undefined
+}
 
 function isTerminal(status: WorkflowStatus): boolean {
   return TERMINAL_STATUSES.includes(status)
@@ -394,7 +402,7 @@ export function WorkflowDetail() {
   // not on every render (e.g. order toggle, hover state). Must be before early returns
   // to satisfy the Rules of Hooks.
   const _history = execution?.history ?? []
-  const { canonicalIndex, pairIndex, open, openIndexes } = useMemo(() => {
+  const { canonicalIndex, pairIndex, open, openIndexes, timerLabels, suspendedIndex } = useMemo(() => {
     const ascending = sortHistoryForDisplay(_history)
     const ci = new Map<WorkflowHistoryEvent, number>()
     ascending.forEach((e, i) => ci.set(e, i))
@@ -406,6 +414,8 @@ export function WorkflowDetail() {
       pairIndex: pi,
       open: items,
       openIndexes: new Set(items.map((item) => item.index)),
+      timerLabels: buildTimerLabels(ascending),
+      suspendedIndex: lastIndexOfType(ascending, 'ExecutionSuspended'),
     }
   }, [_history])
 
@@ -697,6 +707,7 @@ export function WorkflowDetail() {
           now={now}
           appId={appId ?? execution.appId}
           store={store}
+          suspendedIndex={suspendedIndex}
         />
       </div>
 
@@ -808,7 +819,7 @@ export function WorkflowDetail() {
                 pairSelected={linked !== null && selection !== null && linked.pairId === selection.pairId}
                 isActive={selection !== null && selection.index === ci}
                 onToggleSelect={linked !== null ? () => togglePairSelection(linked.pairId, ci) : undefined}
-                timerText={timerLabel(event, orderedHistory)}
+                timerText={timerLabels.get(ci) ?? null}
                 openSince={!terminal && openIndexes.has(ci) ? event.timestamp : undefined}
                 now={now}
               />

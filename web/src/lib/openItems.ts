@@ -20,17 +20,32 @@ export interface OpenItem {
   childInstanceId?: string // childWorkflow
 }
 
-function retriedName(event: WorkflowHistoryEvent, ascending: WorkflowHistoryEvent[]): string | undefined {
+interface RetryNames {
+  byTaskExecutionId: Map<string, string | undefined>
+  byInstanceId: Map<string, string | undefined>
+}
+
+/** Names of retried activities and child workflows, built once per history. The first match wins. */
+function retryNames(ascending: WorkflowHistoryEvent[]): RetryNames {
+  const byTaskExecutionId = new Map<string, string | undefined>()
+  const byInstanceId = new Map<string, string | undefined>()
+  for (const e of ascending) {
+    if (e.type === 'TaskScheduled' && e.taskExecutionId && !byTaskExecutionId.has(e.taskExecutionId)) {
+      byTaskExecutionId.set(e.taskExecutionId, e.name)
+    } else if (e.type === 'SubOrchestrationCreated' && e.instanceId && !byInstanceId.has(e.instanceId)) {
+      byInstanceId.set(e.instanceId, e.name)
+    }
+  }
+  return { byTaskExecutionId, byInstanceId }
+}
+
+function retriedName(event: WorkflowHistoryEvent, names: RetryNames): string | undefined {
   const origin = event.timerOrigin
   if (origin?.kind === 'activityRetry' && origin.taskExecutionId) {
-    return ascending.find(
-      (e) => e.type === 'TaskScheduled' && e.taskExecutionId === origin.taskExecutionId,
-    )?.name
+    return names.byTaskExecutionId.get(origin.taskExecutionId)
   }
   if (origin?.kind === 'childWorkflowRetry' && origin.instanceId) {
-    return ascending.find(
-      (e) => e.type === 'SubOrchestrationCreated' && e.instanceId === origin.instanceId,
-    )?.name
+    return names.byInstanceId.get(origin.instanceId)
   }
   return undefined
 }
@@ -41,6 +56,7 @@ export function openItems(
   pairIndex: Map<number, PairInfo>,
 ): OpenItem[] {
   const items: OpenItem[] = []
+  const names = retryNames(ascending)
   ascending.forEach((event, index) => {
     const info = pairIndex.get(index)
     if (!info || info.role !== 'start' || info.partnerIndex !== null) return
@@ -60,7 +76,7 @@ export function openItems(
         item.name = event.name
         if (event.fireAt) item.fireAt = event.fireAt
       } else {
-        item.name = retriedName(event, ascending)
+        item.name = retriedName(event, names)
         if (event.fireAt) item.fireAt = event.fireAt
       }
       items.push(item)
@@ -69,49 +85,44 @@ export function openItems(
   return items
 }
 
-/**
- * When the turn that created `event` started. durabletask sets a timer's fireAt
- * from the turn's OrchestratorStarted time, but stamps TimerCreated a little later,
- * so the timeout is measured from the nearest OrchestratorStarted at or before the
- * event. Falls back to the event's own timestamp.
- */
-function turnStart(event: WorkflowHistoryEvent, ascending: WorkflowHistoryEvent[]): string {
-  const at = ascending.indexOf(event)
-  if (at >= 0) {
-    for (let i = at - 1; i >= 0; i--) {
-      if (ascending[i].type === 'OrchestratorStarted') return ascending[i].timestamp
-    }
-    return event.timestamp
-  }
-  const ts = Date.parse(event.timestamp)
-  let best: string | undefined
-  for (const e of ascending) {
-    if (e.type !== 'OrchestratorStarted') continue
-    const t = Date.parse(e.timestamp)
-    if (t <= ts && (best === undefined || t >= Date.parse(best))) best = e.timestamp
-  }
-  return best ?? event.timestamp
-}
-
-/** Human label for a TimerCreated row, or null for any other event. */
-export function timerLabel(
-  event: WorkflowHistoryEvent,
-  ascending: WorkflowHistoryEvent[],
-): string | null {
-  if (event.type !== 'TimerCreated') return null
+/** The label for one TimerCreated, given when its turn started; null when it has none. */
+function labelFor(event: WorkflowHistoryEvent, turnStart: string, names: RetryNames): string | null {
   const origin = event.timerOrigin
   const kind = origin?.kind ?? 'createTimer'
   if (kind === 'externalEvent') {
     const name = origin?.eventName ?? event.name
     const head = name ? `wait for event ${name}` : 'wait for event'
     if (!event.fireAt) return `${head} · no timeout`
-    const ms = Date.parse(event.fireAt) - Date.parse(turnStart(event, ascending))
+    const ms = Date.parse(event.fireAt) - Date.parse(turnStart)
     return `${head} · timeout ${formatWholeSeconds(ms, 'round')}`
   }
   if (kind === 'activityRetry' || kind === 'childWorkflowRetry') {
-    const name = retriedName(event, ascending)
+    const name = retriedName(event, names)
     return name ? `retry ${name}` : 'retry'
   }
   const at = formatDateTime(event.fireAt)
   return at ? `fires at ${at}` : null
+}
+
+/**
+ * Human labels for every TimerCreated row, keyed by index in `ascending`, built in
+ * one pass so the page doesn't recompute them on every tick. durabletask sets a
+ * timer's fireAt from its turn's OrchestratorStarted time but stamps TimerCreated a
+ * little later, so a timeout is measured from the latest OrchestratorStarted before
+ * the timer, or from the timer's own timestamp when there is none.
+ */
+export function buildTimerLabels(ascending: WorkflowHistoryEvent[]): Map<number, string> {
+  const labels = new Map<number, string>()
+  const names = retryNames(ascending)
+  let turnStart: string | undefined
+  ascending.forEach((event, index) => {
+    if (event.type === 'OrchestratorStarted') {
+      turnStart = event.timestamp
+      return
+    }
+    if (event.type !== 'TimerCreated') return
+    const label = labelFor(event, turnStart ?? event.timestamp, names)
+    if (label !== null) labels.set(index, label)
+  })
+  return labels
 }

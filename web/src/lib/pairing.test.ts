@@ -234,4 +234,41 @@ describe('buildPairIndex', () => {
       expect(idx.get(4)).toEqual({ pairId: 3, role: 'end', partnerIndex: 3, durationMs: 300 })
     })
   })
+
+  describe('edge cases', () => {
+    it('lets a second same-name wait take the event after the first timed out', () => {
+      const asc = [
+        wait(3, 0, 'approve'), // 0
+        wait(4, 10, 'approve'), // 1
+        ev('TimerFired', 5, 100, 3), // 2: waitA's own timer wins
+        raised(6, 200, 'approve'), // 3
+      ]
+      const idx = buildPairIndex(asc)
+      expect(idx.get(0)).toMatchObject({ role: 'start', partnerIndex: 2 })
+      expect(idx.get(2)).toMatchObject({ role: 'end', partnerIndex: 0, endReason: 'timeout' })
+      expect(idx.get(1)).toMatchObject({ role: 'start', partnerIndex: 3 })
+      expect(idx.get(3)).toMatchObject({ role: 'end', partnerIndex: 1, endReason: 'event' })
+    })
+
+    it('leaves only the wait open among ID-paired rows', () => {
+      const asc = [
+        ev('TaskScheduled', 1, 0), // 0
+        ev('TaskCompleted', 2, 10, 1), // 1
+        ev('TimerCreated', 2, 20), // 2: plain timer, id 2 reused after the activity's completion
+        ev('TimerFired', 3, 30, 2), // 3
+        wait(3, 40, 'approve'), // 4
+      ]
+      const idx = buildPairIndex(asc)
+      const open = [...idx.entries()].filter(([, p]) => p.role === 'start' && p.partnerIndex === null)
+      expect(open.map(([i]) => i)).toEqual([4])
+    })
+
+    it('pairs a nameless EventRaised with a nameless wait', () => {
+      const nameless: WorkflowHistoryEvent = { ...ev('TimerCreated', 3, 0), timerOrigin: { kind: 'externalEvent' } }
+      const event = ev('EventRaised', 4, 100)
+      const idx = buildPairIndex([nameless, event])
+      expect(idx.get(0)).toMatchObject({ role: 'start', partnerIndex: 1 })
+      expect(idx.get(1)).toMatchObject({ role: 'end', partnerIndex: 0, endReason: 'event' })
+    })
+  })
 })
