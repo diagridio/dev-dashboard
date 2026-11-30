@@ -287,12 +287,28 @@ func scanState(ctx context.Context, svc state.Service, appID, search string, bud
 // and truncated is true.
 func scanSchemes(ctx context.Context, svc state.Service, appID string, searches ...string) (items []state.Item, truncated bool, err error) {
 	remaining := maxScanKeys
+	seen := map[string]bool{}
+	// add appends the items not already returned by an earlier search: the
+	// searches are substrings, so one key can match several.
+	add := func(got []state.Item) {
+		for _, it := range got {
+			id := it.Key
+			if id == "" {
+				id = it.LogicalKey
+			}
+			if seen[id] {
+				continue
+			}
+			seen[id] = true
+			items = append(items, it)
+		}
+	}
 	for i, search := range searches {
 		got, scanned, trunc, err := scanState(ctx, svc, appID, search, remaining)
 		if err != nil {
 			return nil, false, err
 		}
-		items = append(items, got...)
+		add(got)
 		if trunc {
 			return items, true, nil
 		}

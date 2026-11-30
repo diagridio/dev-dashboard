@@ -79,4 +79,6 @@ func TestClassifyNext(t *testing.T) {
 
 func TestClassifyNextLookalike(t *testing.T) {
 	require.Equal(t, KindApp, classify("app||actors-next:foo").Kind)
+	require.Equal(t, KindApp, classify("app||actors-next:Cart::x").Kind)
+	require.Equal(t, KindApp, classify("app||actors-next::id:x").Kind)
 }

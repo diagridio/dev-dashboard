@@ -583,3 +583,16 @@ func TestScanSchemesBudget(t *testing.T) {
 		}
 	}
 }
+
+func TestScanSchemesDedupes(t *testing.T) {
+	// A classic key that contains the Actors.Next search text matches both scans.
+	both := state.Item{Key: "orders||Deck||d||actors-next:Deck:x", LogicalKey: "Deck||d||actors-next:Deck:x"}
+	store := &fakeStore{items: []state.Item{both}}
+	items, _, err := scanSchemes(context.Background(), store, "orders", "Deck||", "actors-next:Deck:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 1 {
+		t.Fatalf("items: %+v", items)
+	}
+}

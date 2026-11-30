@@ -68,7 +68,13 @@ func classify(key string) keyParts {
 const nextKeyPrefix = "actors-next:"
 
 // isNextKey reports whether a logical key has the Actors.Next shape
-// actors-next:<type>:<id>:<name>.
+// actors-next:<type>:<id>:<name>: exactly three parts after the prefix, with a
+// non-empty type and id (the name may be empty).
 func isNextKey(logical string) bool {
-	return strings.HasPrefix(logical, nextKeyPrefix) && strings.Count(logical, ":") == 3
+	rest, ok := strings.CutPrefix(logical, nextKeyPrefix)
+	if !ok {
+		return false
+	}
+	parts := strings.Split(rest, ":")
+	return len(parts) == 3 && parts[0] != "" && parts[1] != ""
 }
