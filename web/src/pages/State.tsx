@@ -13,6 +13,7 @@ import { ConfirmDialog } from '../components/ConfirmDialog'
 import { NewStateRecordDialog } from '../components/NewStateRecordDialog'
 import { dedupeStores } from '../lib/dedupeStores'
 import { CodeBlock } from '../components/CodeBlock'
+import { StateValueView } from '../components/StateValueView'
 import { decodeBase64Preview } from '../lib/base64'
 import type { StateStore } from '../types/workflow'
 import type { StateItem } from '../types/state'
@@ -88,6 +89,9 @@ function RecordPanel({
       <div style={{ padding: 12 }}>
         {/* Copy is always the stored value: the decoded rendering is lossy,
             so copying it would hand over bytes that were never in the store. */}
+        {data.format ? (
+          <StateValueView record={data} />
+        ) : (
         <CodeBlock
           value={decoded ?? data.value}
           kind="json"
@@ -97,6 +101,7 @@ function RecordPanel({
           copyText={decoded ? '⧉ Copy raw' : undefined}
           copyTitle={decoded ? 'Copy the raw base64, not the decoded rendering' : undefined}
         />
+        )}
         <div className="muted" style={{ marginTop: 8, fontSize: 12 }}>
           {formatSize(data.size)} · version {data.etag || <span className="faint">—</span>} ·{' '}
           {data.encoding}

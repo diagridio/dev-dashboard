@@ -40,7 +40,16 @@ export interface ActorID {
   sources: string[]
 }
 
+export type ActorScheme = 'classic' | 'actors-next'
+
+/** A state entry of one actor: the stored row plus its decoded name and key scheme. */
+export interface ActorStateItem extends StateItem {
+  name: string
+  scheme: ActorScheme
+}
+
 export interface ActorTypeDetail extends TypeRow {
+  scheme?: ActorScheme | 'mixed'
   ids: ActorID[]
   truncated: boolean
   stateUnavailable?: Unavailable
@@ -62,7 +71,8 @@ export interface ActorDetail {
   instanceKey: string
   type: string
   id: string
-  state: StateItem[]
+  state: ActorStateItem[]
+  scheme?: ActorScheme | 'mixed'
   stateUnavailable?: Unavailable
   stateTruncated: boolean
   reminders: Scheduled[]

@@ -519,6 +519,23 @@ describe('State page row expansion', () => {
     expect(screen.getByText('order-42')).toBeInTheDocument()
   })
 
+  it('record panel unwraps Actors.Next values', async () => {
+    const ENV = '{"magic": 209, "payload": {"count": 5}}'
+    stubApi()
+    server.use(
+      http.get('/api/state/record', () =>
+        HttpResponse.json({ ...RECORD, value: '{"count":5}', format: 'actors-next-envelope', raw: ENV }),
+      ),
+    )
+    renderAt()
+    await userEvent.click(await screen.findByText('order-42'))
+    const panel = await screen.findByTestId('record-panel')
+    expect(await within(panel).findByText('Actors.Next')).toBeInTheDocument()
+    expect(within(panel).getByRole('button', { name: 'Raw' })).toBeInTheDocument()
+    await userEvent.click(within(panel).getByRole('button', { name: /copy/i }))
+    expect(copyText).toHaveBeenCalledWith(ENV)
+  })
+
   it('copies the full value through the shared clipboard helper and toasts', async () => {
     stubApi()
     server.use(http.get('/api/state/record', () => HttpResponse.json(RECORD)))

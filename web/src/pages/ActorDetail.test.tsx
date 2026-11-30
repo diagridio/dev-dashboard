@@ -129,6 +129,53 @@ describe('ActorDetail', () => {
     expect(u.searchParams.get('key')).toBe('a||T||x1||count')
   })
 
+  const NEXT_ITEM = {
+    key: 'operations||actors-next:CargoHold:hold-a:crates', appId: 'operations',
+    logicalKey: 'actors-next:CargoHold:hold-a:crates', kind: 'actor', preview: '{"count":5}',
+    encoding: 'text', size: 40, format: 'actors-next-envelope', name: 'crates', scheme: 'actors-next',
+  }
+  const ENVELOPE = '{"magic": 209, "payload": {"count": 5}}'
+
+  it('shows Actors.Next state by name', async () => {
+    serve({ state: [NEXT_ITEM] })
+    renderAt()
+    const row = (await screen.findByText('crates')).closest('tr') as HTMLElement
+    expect(within(row).getByText('operations||actors-next:CargoHold:hold-a:crates')).toHaveClass('mono', 'muted')
+    expect(within(row).getByText('Actors.Next')).toBeInTheDocument()
+    expect(within(row).getByText('{"count":5}')).toBeInTheDocument()
+  })
+
+  it('Raw toggle swaps to the stored value', async () => {
+    serve({ state: [NEXT_ITEM] })
+    server.use(
+      http.get('/api/state/record', () =>
+        HttpResponse.json({
+          key: NEXT_ITEM.key, appId: 'operations', logicalKey: NEXT_ITEM.logicalKey, kind: 'actor',
+          value: '{"count":5}', encoding: 'text', size: 40, truncated: false,
+          format: 'actors-next-envelope', raw: ENVELOPE,
+        }),
+      ),
+    )
+    renderAt()
+    await userEvent.click((await screen.findByText('crates')).closest('tr') as HTMLElement)
+    const pre = async () => (await screen.findByRole('button', { name: 'Raw' })).closest('div')!.parentElement!.querySelector('pre')!
+    await waitFor(async () => expect((await pre()).textContent).toContain('"count": 5'))
+    await userEvent.click(screen.getByRole('button', { name: 'Raw' }))
+    expect((await pre()).textContent).toContain('"magic": 209')
+    await userEvent.click(screen.getByRole('button', { name: 'Copy Raw value' }))
+    expect(copyText).toHaveBeenCalledWith(ENVELOPE)
+  })
+
+  it('classic state unchanged', async () => {
+    serve()
+    renderAt()
+    const row = (await screen.findByText('count')).closest('tr') as HTMLElement
+    expect(within(row).queryByText('Actors.Next')).not.toBeInTheDocument()
+    await userEvent.click(row)
+    await screen.findByRole('button', { name: 'Copy Value' }).catch(() => undefined)
+    expect(screen.queryByRole('button', { name: 'Raw' })).not.toBeInTheDocument()
+  })
+
   it('expanded state value can be copied', async () => {
     serve()
     server.use(
