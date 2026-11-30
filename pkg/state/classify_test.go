@@ -70,3 +70,15 @@ func TestClassify(t *testing.T) {
 		})
 	}
 }
+
+func TestClassifyNext(t *testing.T) {
+	p := classify("operations||actors-next:CargoHold:hold-a:crates")
+	require.Equal(t, KindActor, p.Kind)
+	require.Equal(t, "actors-next:CargoHold:hold-a:crates", p.LogicalKey)
+}
+
+func TestClassifyNextLookalike(t *testing.T) {
+	require.Equal(t, KindApp, classify("app||actors-next:foo").Kind)
+	require.Equal(t, KindApp, classify("app||actors-next:Cart::x").Kind)
+	require.Equal(t, KindApp, classify("app||actors-next::id:x").Kind)
+}

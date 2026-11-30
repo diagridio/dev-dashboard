@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- Set DAPR_DOTNET_ACTORS_NEXT_VERSION to build against another Dapr.Actors.Next release. -->
+    <DaprActorsNextVersion>$(DAPR_DOTNET_ACTORS_NEXT_VERSION)</DaprActorsNextVersion>
+    <DaprActorsNextVersion Condition="'$(DaprActorsNextVersion)' == ''">1.19.1</DaprActorsNextVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Dapr.Actors.Next" Version="$(DaprActorsNextVersion)" />
+  </ItemGroup>
+</Project>

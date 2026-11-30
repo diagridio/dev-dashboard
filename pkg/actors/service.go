@@ -53,25 +53,35 @@ type TypeRow struct {
 type TypeDetail struct {
 	TypeRow
 	IDs              []ActorID    `json:"ids"`
+	Scheme           string       `json:"scheme,omitempty"`
 	Truncated        bool         `json:"truncated"`
 	StateUnavailable *Unavailable `json:"stateUnavailable,omitempty"`
+}
+
+// ActorStateItem is one state key of an actor: the raw state item plus the
+// actor-relative key name and the key scheme it was stored under.
+type ActorStateItem struct {
+	state.Item
+	Name   string `json:"name"`
+	Scheme string `json:"scheme"`
 }
 
 // ActorDetail is one actor instance: its state, reminders and timers. Each
 // section fails independently.
 type ActorDetail struct {
-	AppID                string       `json:"appId"`
-	InstanceKey          string       `json:"instanceKey"`
-	Type                 string       `json:"type"`
-	ID                   string       `json:"id"`
-	State                []state.Item `json:"state"`
-	StateUnavailable     *Unavailable `json:"stateUnavailable,omitempty"`
-	StateTruncated       bool         `json:"stateTruncated"`
-	Reminders            []Scheduled  `json:"reminders"`
-	RemindersUnavailable *Unavailable `json:"remindersUnavailable,omitempty"`
-	Timers               []Scheduled  `json:"timers"`
-	TimersUnavailable    *Unavailable `json:"timersUnavailable,omitempty"`
-	StoreID              string       `json:"storeId,omitempty"`
+	AppID                string           `json:"appId"`
+	InstanceKey          string           `json:"instanceKey"`
+	Type                 string           `json:"type"`
+	ID                   string           `json:"id"`
+	Scheme               string           `json:"scheme,omitempty"`
+	State                []ActorStateItem `json:"state"`
+	StateUnavailable     *Unavailable     `json:"stateUnavailable,omitempty"`
+	StateTruncated       bool             `json:"stateTruncated"`
+	Reminders            []Scheduled      `json:"reminders"`
+	RemindersUnavailable *Unavailable     `json:"remindersUnavailable,omitempty"`
+	Timers               []Scheduled      `json:"timers"`
+	TimersUnavailable    *Unavailable     `json:"timersUnavailable,omitempty"`
+	StoreID              string           `json:"storeId,omitempty"`
 }
 
 // StoreRef says which store holds an app's actor state.
@@ -249,26 +259,65 @@ func (s *Service) openStore(in discovery.Instance) (state.Service, string, *Unav
 }
 
 // scanState pages through the app's keys matching search, stopping once
-// maxScanKeys have been scanned. truncated reports that keys remained.
-func scanState(ctx context.Context, svc state.Service, appID, search string) (items []state.Item, truncated bool, err error) {
+// budget keys have been scanned. scanned is the budget spent; truncated
+// reports that keys remained.
+func scanState(ctx context.Context, svc state.Service, appID, search string, budget int) (items []state.Item, scanned int, truncated bool, err error) {
 	token := ""
-	for scanned := 0; ; {
+	for {
 		res, err := svc.List(ctx, state.ListQuery{AppID: appID, Search: search, PageToken: token, PageSize: statePageSize, IncludeInternal: true})
 		if err != nil {
-			return nil, false, err
+			return nil, 0, false, err
 		}
 		items = append(items, res.Items...)
 		// With IncludeInternal each call scans one key page, so count pages
 		// rather than returned items (a page can shrink if keys vanish).
 		scanned += statePageSize
 		if res.NextToken == "" {
-			return items, false, nil
+			return items, scanned, false, nil
 		}
-		if scanned >= maxScanKeys {
-			return items, true, nil
+		if scanned >= budget {
+			return items, scanned, true, nil
 		}
 		token = res.NextToken
 	}
+}
+
+// scanSchemes runs the searches in order (one per key scheme), sharing one
+// maxScanKeys budget. Once the budget is spent, later searches are skipped
+// and truncated is true.
+func scanSchemes(ctx context.Context, svc state.Service, appID string, searches ...string) (items []state.Item, truncated bool, err error) {
+	remaining := maxScanKeys
+	seen := map[string]bool{}
+	// add appends the items not already returned by an earlier search: the
+	// searches are substrings, so one key can match several.
+	add := func(got []state.Item) {
+		for _, it := range got {
+			id := it.Key
+			if id == "" {
+				id = it.LogicalKey
+			}
+			if seen[id] {
+				continue
+			}
+			seen[id] = true
+			items = append(items, it)
+		}
+	}
+	for i, search := range searches {
+		got, scanned, trunc, err := scanState(ctx, svc, appID, search, remaining)
+		if err != nil {
+			return nil, false, err
+		}
+		add(got)
+		if trunc {
+			return items, true, nil
+		}
+		remaining -= scanned
+		if remaining <= 0 && i < len(searches)-1 {
+			return items, true, nil
+		}
+	}
+	return items, false, nil
 }
 
 func countFor(in discovery.Instance, actorType string) int {
@@ -314,7 +363,7 @@ func (s *Service) Type(ctx context.Context, key, actorType string) (TypeDetail, 
 			return
 		}
 		var err error
-		items, truncated, err = scanState(ctx, svc, in.StateAppID(), actorType+"||")
+		items, truncated, err = scanSchemes(ctx, svc, in.StateAppID(), actorType+"||", nextSearch(actorType, nil))
 		if err != nil {
 			stateErr = &Unavailable{Reason: err.Error()}
 		}
@@ -333,6 +382,7 @@ func (s *Service) Type(ctx context.Context, key, actorType string) (TypeDetail, 
 	d.StateUnavailable = stateErr
 	d.Truncated = truncated
 	d.IDs = MergeIDs(IDsFromState(items, actorType), rems)
+	d.Scheme = SchemeOf(items, actorType, nil)
 	return d, nil
 }
 
@@ -357,12 +407,18 @@ func (s *Service) Actor(ctx context.Context, key, actorType, actorID string) (Ac
 			return
 		}
 		d.StoreID = id
-		items, truncated, err := scanState(ctx, svc, in.StateAppID(), actorType+"||"+actorID+"||")
+		items, truncated, err := scanSchemes(ctx, svc, in.StateAppID(), actorType+"||"+actorID+"||", nextSearch(actorType, &actorID))
 		if err != nil {
 			d.StateUnavailable = &Unavailable{Reason: err.Error()}
 			return
 		}
-		d.State = StateKeysFor(items, actorType, actorID)
+		keys := StateKeysFor(items, actorType, actorID)
+		d.State = make([]ActorStateItem, 0, len(keys))
+		for _, it := range keys {
+			_, _, name, scheme, _ := parseActorKey(it.LogicalKey)
+			d.State = append(d.State, ActorStateItem{Item: it, Name: name, Scheme: scheme})
+		}
+		d.Scheme = SchemeOf(items, actorType, &actorID)
 		d.StateTruncated = truncated
 	}()
 	if !IsInternal(actorType) {
@@ -389,7 +445,7 @@ func (s *Service) Actor(ctx context.Context, key, actorType, actorID string) (Ac
 	wg.Wait()
 
 	if d.State == nil {
-		d.State = []state.Item{}
+		d.State = []ActorStateItem{}
 	}
 	if d.Reminders == nil {
 		d.Reminders = []Scheduled{}

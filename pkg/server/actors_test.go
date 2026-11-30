@@ -4,6 +4,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/diagridio/dev-dashboard/pkg/actors"
 	"github.com/diagridio/dev-dashboard/pkg/discovery"
+	"github.com/diagridio/dev-dashboard/pkg/state"
 	"github.com/stretchr/testify/require"
 )
 
@@ -86,11 +88,25 @@ func TestActorTypeRoute(t *testing.T) {
 }
 
 func TestActorDetailRouteDecodesParams(t *testing.T) {
-	f := &fakeActors{actor: actors.ActorDetail{Type: "Deck", ID: "a/b"}}
+	f := &fakeActors{actor: actors.ActorDetail{Type: "Deck", ID: "a/b", Scheme: "actors-next", State: []actors.ActorStateItem{{Item: state.Item{Key: "orders||actors-next:Deck:a%2Fb:cards", Preview: `{"n":1}`}, Name: "cards", Scheme: "actors-next"}}}}
 	res, body := get(t, actorsRouter(f), "/orders-1/Deck/a%2Fb")
 	require.Equal(t, http.StatusOK, res.StatusCode)
 	require.Equal(t, []string{"orders-1", "Deck", "a/b"}, f.gotArgs)
-	require.Contains(t, body, `"id":"a/b"`)
+	var got struct {
+		ID     string           `json:"id"`
+		Scheme string           `json:"scheme"`
+		State  []map[string]any `json:"state"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(body), &got))
+	require.Equal(t, "a/b", got.ID)
+	require.Equal(t, "actors-next", got.Scheme)
+	require.Len(t, got.State, 1)
+	// The embedded state.Item fields flatten to the top level of the entry.
+	require.Equal(t, "cards", got.State[0]["name"])
+	require.Equal(t, "actors-next", got.State[0]["scheme"])
+	require.Equal(t, "orders||actors-next:Deck:a%2Fb:cards", got.State[0]["key"])
+	require.Equal(t, `{"n":1}`, got.State[0]["preview"])
+	require.NotContains(t, got.State[0], "Item")
 }
 
 func TestActorDetailRouteDecodesOnce(t *testing.T) {

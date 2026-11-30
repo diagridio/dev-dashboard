@@ -567,12 +567,24 @@ The actor page shows its state, its reminders (with **Delete**) and its timers (
   <img alt="Dev Dashboard - Actor detail" src="docs/images/actor-detail-light.png">
 </picture>
 
-**Invoke** opens a dialog that calls a method on an actor. Enter the actor ID and method, pick an HTTP verb and optionally set a JSON body. The call goes through the app's sidecar and runs real app code on the actor host, so it can change state. For .NET actors, the body is the method's single parameter.
+**Invoke** opens a dialog that calls a method on an actor. Enter the actor ID and method, pick an HTTP verb and optionally set a JSON body. The call goes through the app's sidecar and runs real app code on the actor host, so it can change state. For classic .NET actors, the body is the method's single parameter. For Actors.Next actors, a body that is one JSON value is the single argument, and a JSON object is matched to the parameters by name.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/invoke-actor-dark.png">
   <img alt="Dev Dashboard - Invoke an actor" src="docs/images/invoke-actor-light.png">
 </picture>
+
+### Actors.Next (.NET)
+
+The Dapr Dev Dashboard also shows actors from .NET apps that use `Dapr.Actors.Next`. Their state appears unwrapped, with an `Actors.Next` chip and a **Raw** toggle for the stored value. **Copy** gives you the stored value, including the envelope.
+
+Actors.Next state is read from the actor state store the Dashboard picks for the app, which is the component flagged `actorStateStore`. With `dapr init` that is `statestore`. Actors.Next always writes to the component named `statestore`, so if your app flags a different store, the Dashboard can't find the state.
+
+When you invoke an Actors.Next actor, method names are case-sensitive. Pass one argument as its JSON value, or several as one JSON object keyed by parameter name. An unknown method returns 500 "Unknown actor method".
+
+These apps don't serve `/dapr/config`, so the config panel shows the idle timeout and reentrancy as unavailable.
+
+On a very large state store the scan may stop before it reaches Actors.Next keys. The page then says the list is truncated.
 
 ## Subscriptions
 

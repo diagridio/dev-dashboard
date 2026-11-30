@@ -17,6 +17,8 @@ export interface StateItem {
   etag?: string
   ttlExpiresAt?: string
   contentType?: string
+  /** Set when the stored value is an Actors.Next envelope; `preview` is then already unwrapped. */
+  format?: 'actors-next-envelope'
 }
 
 export interface StateListResult {
@@ -38,6 +40,20 @@ export interface StateRecord {
   etag?: string
   ttlExpiresAt?: string
   contentType?: string
+  /** Envelope records: `value` is the unwrapped JSON, `raw` the stored text. */
+  format?: 'actors-next-envelope'
+  raw?: string
+  rawTruncated?: boolean
+  envelope?: StateEnvelope
+}
+
+/** Header fields of an Actors.Next state envelope. */
+export interface StateEnvelope {
+  formatVersion: number
+  formKind: number
+  serializerId: string
+  serializerVersion: number
+  discriminator?: Record<string, unknown>
 }
 
 export interface StateDeleteResult {

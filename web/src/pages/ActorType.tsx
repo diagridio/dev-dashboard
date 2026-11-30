@@ -7,6 +7,9 @@ import { useDocumentTitle } from '../lib/useDocumentTitle'
 import type { ActorID } from '../types/actors'
 import { reentrancyLabel } from '../lib/actorFormat'
 
+const NEXT_CONFIG_REASON =
+  "Actors.Next apps send these settings to Dapr over the actor stream; the Dashboard can't read them."
+
 export function ActorType() {
   const { appId: appKey = '', actorType = '' } = useParams()
   const [search, setSearch] = useState('')
@@ -52,7 +55,8 @@ export function ActorType() {
       .map((id) => ({ id, stateKeys: -1, reminders: -1, sources: ['recent'], recent: true })),
   ]
   const cfg = data.config
-  const cfgReason = data.configUnavailable?.reason
+  const isNext = data.scheme === 'actors-next' || data.scheme === 'mixed'
+  const cfgReason = data.configUnavailable && isNext ? NEXT_CONFIG_REASON : data.configUnavailable?.reason
 
   const query = search.trim()
   // Dapr can't list every actor, so when nothing listed matches, the typed ID can still be opened.
@@ -162,6 +166,7 @@ export function ActorType() {
           appId={data.appId}
           actorType={actorType}
           suggestedIds={data.ids.map((i) => i.id)}
+          scheme={data.scheme}
         />
       )}
     </div>

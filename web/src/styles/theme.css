@@ -241,6 +241,7 @@ table.t.sched td { overflow-wrap: anywhere; }
 table.t.sched td.wrapany { white-space: normal; }
 table.t.click tbody tr { cursor: pointer; }
 table.t.click tbody tr:hover { background: var(--surface-2); }
+table.t.click tbody tr.sel:hover { background: color-mix(in srgb, var(--accent-bright) 13%, var(--surface)); }
 .tabnum { font-variant-numeric: tabular-nums; }
 .mono { font-family: var(--mono); }
 .muted { color: var(--muted); }
@@ -448,6 +449,13 @@ a.chip:hover { border-color: var(--accent-bright); text-decoration: underline; }
 .clock { display: inline-flex; align-items: baseline; gap: 7px; font-family: var(--mono); font-weight: 700; font-size: 15px; padding: 4px 11px; border-radius: 8px; background: var(--run-bg); color: var(--run-fg); font-variant-numeric: tabular-nums; }
 .clock.stopped { background: var(--surface-2); color: var(--muted); }
 .clock .lbl2 { font-size: 8.5px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; opacity: .85; }
+.statev-bar { margin-bottom: 8px; }
+.statev-note { margin-top: 8px; font-size: 12px; }
+.mr6 { margin-right: 6px; }
+.subkey { font-size: 11px; font-weight: 400; }
+.rowexp { background: var(--surface); }
+table.t.click tbody tr.rowexp, table.wf tbody tr.rowexp { cursor: auto; }
+table.t.click tbody tr.rowexp:hover, table.wf tbody tr.rowexp:hover { background: var(--surface); }
 .ctrlset { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .filters { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
 /* A native <select> is as wide as its longest option; cap it so one long app
@@ -467,6 +475,7 @@ table.wf th { font-family: var(--mono); font-size: 10px; letter-spacing: .09em; 
 table.wf td { padding: 11px 14px; border-bottom: 1px solid var(--line-soft); vertical-align: middle; }
 table.wf tbody tr { cursor: pointer; }
 table.wf tbody tr:hover { background: var(--surface-2); }
+table.wf tbody tr.sel:hover { background: color-mix(in srgb, var(--accent-bright) 13%, var(--surface)); }
 table.wf tbody tr:last-child td { border-bottom: none; }
 .wfname { font-weight: 600; }
 .iid { font-family: var(--mono); color: var(--muted); font-size: 12px; }

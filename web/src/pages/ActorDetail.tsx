@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { CodeBlock } from '../components/CodeBlock'
+import { StateValueView } from '../components/StateValueView'
 import { InvokeActorDialog } from '../components/InvokeActorDialog'
 import { useActorDetail, useDeleteReminder } from '../hooks/useActors'
 import { useStateRecord } from '../hooks/useStateRecords'
@@ -10,8 +11,7 @@ import { actorPath, rememberId } from '../lib/actorRecents'
 import { getCapabilities } from '../lib/capabilities'
 import { formatBytes } from '../lib/formatBytes'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
-import type { Scheduled } from '../types/actors'
-import type { StateItem } from '../types/state'
+import type { ActorStateItem, Scheduled } from '../types/actors'
 
 export function ActorDetail() {
   const { appId: appKey = '', actorType = '', actorId = '' } = useParams()
@@ -96,7 +96,7 @@ export function ActorDetail() {
           )}
           <div className="card">
             <div className="tablewrap">
-              <table className="t">
+              <table className="t click">
                 <thead>
                   <tr>
                     <th>Key</th>
@@ -146,6 +146,7 @@ export function ActorDetail() {
         appId={data.appId}
         actorType={actorType}
         actorId={actorId}
+        scheme={data.scheme}
       />
       <ConfirmDialog
         open={pendingDelete !== null}
@@ -159,14 +160,13 @@ export function ActorDetail() {
   )
 }
 
-function StateRow({ item, type, id, store }: { item: StateItem; type: string; id: string; store?: string }) {
+function StateRow({ item, type, id, store }: { item: ActorStateItem; type: string; id: string; store?: string }) {
   const [open, setOpen] = useState(false)
   const rec = useStateRecord(item.key, store, open)
   return (
     <>
       <tr
         className={open ? 'sel' : undefined}
-        style={{ cursor: 'pointer' }}
         tabIndex={0}
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
@@ -178,21 +178,39 @@ function StateRow({ item, type, id, store }: { item: StateItem; type: string; id
         }}
       >
         <td className="mono b">
-          <span aria-hidden="true" style={{ marginRight: 6 }}>
+          <span aria-hidden="true" className="mr6">
             {open ? '▾' : '▸'}
           </span>
-          {actorStateKey(item.logicalKey, type, id)}
+          {item.scheme === 'actors-next' ? (
+            <>
+              {item.name}
+              <div className="mono muted subkey">
+                {item.key}
+              </div>
+            </>
+          ) : (
+            actorStateKey(item.logicalKey, type, id)
+          )}
         </td>
-        <td className="mono">{item.preview}</td>
+        <td className="mono">
+          {item.format && (
+            <span className="chip mr6">
+              Actors.Next
+            </span>
+          )}
+          {item.preview}
+        </td>
         <td className="mono tabnum">{formatBytes(item.size)}</td>
       </tr>
       {open && (
         <tr>
-          <td colSpan={3} style={{ background: 'var(--surface)' }}>
+          <td colSpan={3} className="rowexp">
             {rec.isLoading && <span className="muted">Loading…</span>}
             {rec.error && <span className="muted">{rec.error.message}</span>}
-            {rec.data && (
-              <CodeBlock value={rec.data.value} kind="text" wrap label="Value" />
+            {rec.data && rec.data.format ? (
+              <StateValueView record={rec.data} />
+            ) : (
+              rec.data && <CodeBlock value={rec.data.value} kind="text" wrap label="Value" />
             )}
           </td>
         </tr>

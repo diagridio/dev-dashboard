@@ -14,7 +14,7 @@ import { rememberInvoke, recentIds } from '../lib/actorRecents'
 
 const URL = '/api/actors/order/Cart/c1/invoke'
 
-function renderDialog(props: { actorId?: string; suggestedIds?: string[] } = {}) {
+function renderDialog(props: { actorId?: string; suggestedIds?: string[]; scheme?: string } = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: 0 }, mutations: { retry: 0 } } })
   const router = createMemoryRouter(
     [{ path: '/', element: (
@@ -35,7 +35,28 @@ async function fill(id: string, method: string, body?: string) {
   if (body) await userEvent.type(screen.getByLabelText(/body/i), body)
 }
 
+const NEXT_HINT = 'Actors.Next actors: method names are case-sensitive. Pass one argument as its JSON value, or several as one JSON object keyed by parameter name.'
+const CLASSIC_HINT = ".NET actors: methods with more than one parameter can't be called this way."
+
 describe('InvokeActorDialog', () => {
+  it('shows only the Next hint for actors-next', () => {
+    renderDialog({ scheme: 'actors-next' })
+    expect(screen.getByText(NEXT_HINT)).toBeInTheDocument()
+    expect(screen.queryByText(CLASSIC_HINT)).not.toBeInTheDocument()
+  })
+
+  it('shows only the classic hint for classic', () => {
+    renderDialog({ scheme: 'classic' })
+    expect(screen.getByText(CLASSIC_HINT)).toBeInTheDocument()
+    expect(screen.queryByText(NEXT_HINT)).not.toBeInTheDocument()
+  })
+
+  it.each([undefined, 'mixed'])('shows both hints for scheme %s', (scheme) => {
+    renderDialog({ scheme })
+    expect(screen.getByText(CLASSIC_HINT)).toBeInTheDocument()
+    expect(screen.getByText(NEXT_HINT)).toBeInTheDocument()
+  })
+
   it('response body can be copied', async () => {
     server.use(http.post(URL, () => HttpResponse.json({ status: 200, durationMs: 1, contentType: 'application/json', body: '{"a":1}' })))
     renderDialog({ actorId: 'c1' })
