@@ -157,7 +157,7 @@ func TestActorsNextDaprRun(t *testing.T) {
 		fmt.Sprintf("Kestrel__Endpoints__DaprAppChannel__Url=http://localhost:%d", channelPort),
 	)
 	cmd.Stderr = os.Stderr
-	out := &lineLogger{t: t, mark: "ACTORS_NEXT_SEEDED", seen: make(chan struct{})}
+	out := &lineLogger{t: t, mark: "ACTORS_NEXT_SEEDED", seen: make(chan struct{}), failMark: "ACTORS_NEXT_SEED_FAILED", failed: make(chan struct{})}
 	cmd.Stdout = out
 	// SIGINT makes `dapr run` stop daprd and the app too. WaitDelay bounds
 	// Wait if a child keeps stdout open after that.
@@ -177,6 +177,8 @@ func TestActorsNextDaprRun(t *testing.T) {
 
 	select {
 	case <-out.seen:
+	case <-out.failed:
+		t.Fatal("actorsnextapp reported ACTORS_NEXT_SEED_FAILED")
 	case <-exited:
 		t.Fatalf("dapr run exited before actorsnextapp seeded: %v", waitErr)
 	case <-ctx.Done():
@@ -184,9 +186,10 @@ func TestActorsNextDaprRun(t *testing.T) {
 	}
 	// Reminders live in the scheduler by actor type and ID, not app ID, so
 	// delete "Tick" while daprd still runs rather than leave it to fire an
-	// hour later. (The type is "NextCounter", not actorapp's "Counter", so
-	// the two fixtures' reminders never collide.) Cleanups run last-in
-	// first-out, so this runs before dapr run is stopped.
+	// hour later. This is hygiene so no reminder is left behind in the
+	// scheduler (the type is "NextCounter", so it no longer collides with
+	// actorapp's "Counter"). Cleanups run last-in first-out, so this runs
+	// before dapr run is stopped.
 	t.Cleanup(func() {
 		req, err := http.NewRequest(http.MethodDelete,
 			fmt.Sprintf("http://127.0.0.1:%d/v1.0/actors/NextCounter/a/reminders/Tick", daprHTTPPort), nil)
@@ -249,6 +252,11 @@ type lineLogger struct {
 	seen chan struct{}
 	once sync.Once
 	buf  []byte
+
+	// failMark, when set, closes failed on the first line containing it.
+	failMark string
+	failed   chan struct{}
+	failOnce sync.Once
 }
 
 func (l *lineLogger) Write(p []byte) (int, error) {
@@ -263,6 +271,9 @@ func (l *lineLogger) Write(p []byte) (int, error) {
 		l.t.Log(line)
 		if strings.Contains(line, l.mark) {
 			l.once.Do(func() { close(l.seen) })
+		}
+		if l.failMark != "" && strings.Contains(line, l.failMark) {
+			l.failOnce.Do(func() { close(l.failed) })
 		}
 	}
 }
