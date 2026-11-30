@@ -45,7 +45,11 @@ func classify(key string) keyParts {
 	case len(segs) < 2:
 		return keyParts{LogicalKey: key, Kind: KindApp}
 	case len(segs) == 2:
-		return keyParts{AppID: segs[0], LogicalKey: segs[1], Kind: KindApp}
+		kind := KindApp
+		if isNextKey(segs[1]) {
+			kind = KindActor
+		}
+		return keyParts{AppID: segs[0], LogicalKey: segs[1], Kind: kind}
 	default:
 		kind := KindActor
 		if strings.HasPrefix(segs[1], internalActorPrefix) {
@@ -57,4 +61,14 @@ func classify(key string) keyParts {
 			Kind:       kind,
 		}
 	}
+}
+
+// nextKeyPrefix starts every key written by .NET Dapr.Actors.Next. It mirrors
+// actors.NextKeyPrefix, which this package cannot import (actors imports state).
+const nextKeyPrefix = "actors-next:"
+
+// isNextKey reports whether a logical key has the Actors.Next shape
+// actors-next:<type>:<id>:<name>.
+func isNextKey(logical string) bool {
+	return strings.HasPrefix(logical, nextKeyPrefix) && strings.Count(logical, ":") == 3
 }

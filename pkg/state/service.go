@@ -241,6 +241,10 @@ func (s *service) List(ctx context.Context, q ListQuery) (ListResult, error) {
 // newItem builds a list row from a classified key and its record.
 func newItem(p keyParts, r statestore.Record) Item {
 	rendered, enc := renderValue(r.Value)
+	format := ""
+	if v, _, ok := unwrapEnvelope(r.Value); ok {
+		rendered, format = string(v), FormatActorsNextEnvelope
+	}
 	return Item{
 		Key:          r.Key,
 		AppID:        p.AppID,
@@ -252,6 +256,7 @@ func newItem(p keyParts, r statestore.Record) Item {
 		ETag:         r.ETag,
 		TTLExpiresAt: r.TTLExpire,
 		ContentType:  r.ContentType,
+		Format:       format,
 	}
 }
 
@@ -271,18 +276,15 @@ func (s *service) Record(ctx context.Context, key string) (Record, error) {
 	r := recs[0]
 	p := classify(r.Key)
 	rendered, enc := renderValue(r.Value)
+	rec := Record{}
+	if v, env, ok := unwrapEnvelope(r.Value); ok {
+		raw, rawCut := truncateValue(rendered)
+		rec.Format, rec.Raw, rec.RawTruncated, rec.Envelope = FormatActorsNextEnvelope, raw, rawCut, env
+		rendered = string(v)
+	}
 	value, cut := truncateValue(rendered)
-	return Record{
-		Key:          r.Key,
-		AppID:        p.AppID,
-		LogicalKey:   p.LogicalKey,
-		Kind:         p.Kind,
-		Value:        value,
-		Encoding:     enc,
-		Size:         len(r.Value),
-		Truncated:    cut,
-		ETag:         r.ETag,
-		TTLExpiresAt: r.TTLExpire,
-		ContentType:  r.ContentType,
-	}, nil
+	rec.Key, rec.AppID, rec.LogicalKey, rec.Kind = r.Key, p.AppID, p.LogicalKey, p.Kind
+	rec.Value, rec.Encoding, rec.Size, rec.Truncated = value, enc, len(r.Value), cut
+	rec.ETag, rec.TTLExpiresAt, rec.ContentType = r.ETag, r.TTLExpire, r.ContentType
+	return rec, nil
 }

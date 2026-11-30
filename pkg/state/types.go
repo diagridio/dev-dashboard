@@ -81,6 +81,7 @@ type Item struct {
 	ETag         string     `json:"etag,omitempty"`
 	TTLExpiresAt *time.Time `json:"ttlExpiresAt,omitempty"`
 	ContentType  string     `json:"contentType,omitempty"`
+	Format       string     `json:"format,omitempty"`
 }
 
 // Record is one record's full value plus metadata.
@@ -96,6 +97,13 @@ type Record struct {
 	ETag         string     `json:"etag,omitempty"`
 	TTLExpiresAt *time.Time `json:"ttlExpiresAt,omitempty"`
 	ContentType  string     `json:"contentType,omitempty"`
+	// Format, Raw, RawTruncated and Envelope are set only for a recognised
+	// envelope. Value then holds the unwrapped JSON (Truncated refers to it)
+	// and Raw the stored text.
+	Format       string    `json:"format,omitempty"`
+	Raw          string    `json:"raw,omitempty"`
+	RawTruncated bool      `json:"rawTruncated,omitempty"`
+	Envelope     *Envelope `json:"envelope,omitempty"`
 }
 
 // ListResult is one page. A non-empty NextToken means "keep paging" even when

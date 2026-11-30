@@ -286,3 +286,44 @@ type erroringStore struct{ fakeStore }
 func (e *erroringStore) Keys(context.Context, string, string, int) ([]string, string, error) {
 	return nil, "", errors.New("boom")
 }
+
+func TestItemEnvelopePreview(t *testing.T) {
+	f := newFakeStore()
+	f.set("app||a", form2)
+	f.set("app||b", `{"count":3}`)
+	res, err := New(f, f).List(context.Background(), ListQuery{})
+	require.NoError(t, err)
+	require.Len(t, res.Items, 2)
+	require.Equal(t, `{"count":3}`, res.Items[0].Preview)
+	require.Equal(t, FormatActorsNextEnvelope, res.Items[0].Format)
+	require.Equal(t, "", res.Items[1].Format)
+}
+
+func TestRecordEnvelope(t *testing.T) {
+	f := newFakeStore()
+	f.set("app||a", form2)
+	f.set("app||b", `{"count":3}`)
+	r, err := New(f, f).Record(context.Background(), "app||a")
+	require.NoError(t, err)
+	require.JSONEq(t, `{"count":3}`, r.Value)
+	require.Equal(t, form2, r.Raw)
+	require.Equal(t, FormatActorsNextEnvelope, r.Format)
+	require.Equal(t, 2, r.Envelope.FormKind)
+	r, err = New(f, f).Record(context.Background(), "app||b")
+	require.NoError(t, err)
+	require.Empty(t, r.Raw)
+	require.Empty(t, r.Format)
+	require.Nil(t, r.Envelope)
+}
+
+func TestRecordEnvelopeTruncation(t *testing.T) {
+	f := newFakeStore()
+	big := strings.Repeat("x", maxValueBytes+10)
+	f.set("app||a", `{"header":{"magic":209,"formatVersion":1,"formKind":2,"serializerId":"s","serializerVersion":1},"value":"`+big+`"}`)
+	r, err := New(f, f).Record(context.Background(), "app||a")
+	require.NoError(t, err)
+	require.True(t, r.Truncated)
+	require.True(t, r.RawTruncated)
+	require.LessOrEqual(t, len(r.Value), maxValueBytes)
+	require.LessOrEqual(t, len(r.Raw), maxValueBytes)
+}
