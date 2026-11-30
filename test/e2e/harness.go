@@ -99,12 +99,22 @@ func getJSON(t *testing.T, baseURL, path string) (string, int) {
 // failing the test on timeout.
 func waitFor(t *testing.T, d time.Duration, cond func() bool) {
 	t.Helper()
+	waitForMsg(t, d, cond, nil)
+}
+
+// waitForMsg is waitFor with context on timeout: when describe is non-nil, its
+// result (for example the last response seen) is added to the failure message.
+func waitForMsg(t *testing.T, d time.Duration, cond func() bool, describe func() string) {
+	t.Helper()
 	deadline := time.Now().Add(d)
 	for time.Now().Before(deadline) {
 		if cond() {
 			return
 		}
 		time.Sleep(500 * time.Millisecond)
+	}
+	if describe != nil {
+		t.Fatalf("condition not met within %s: %s", d, describe())
 	}
 	t.Fatalf("condition not met within %s", d)
 }

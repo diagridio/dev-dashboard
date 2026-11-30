@@ -34,17 +34,27 @@ _ = Task.Run(async () =>
     }
     if (!scheduled)
     {
+        app.Logger.LogError("could not schedule e2e-order-1 after 30 tries");
         return;
     }
 
-    await client.WaitForWorkflowCompletionAsync("e2e-order-1");
-    await client.ScheduleNewWorkflowAsync(
-        name: nameof(ApprovalWorkflow),
-        instanceId: "e2e-approval-1");
-    await client.WaitForWorkflowStartAsync("e2e-approval-1");
-    await Task.Delay(TimeSpan.FromSeconds(1));
-    await client.RaiseEventAsync("e2e-approval-1", "approve", "ok");
-    await client.WaitForWorkflowCompletionAsync("e2e-approval-1");
+    // Log any failure: without this the exception is lost and the e2e test only
+    // reports that the instance never completed.
+    try
+    {
+        await client.WaitForWorkflowCompletionAsync("e2e-order-1");
+        await client.ScheduleNewWorkflowAsync(
+            name: nameof(ApprovalWorkflow),
+            instanceId: "e2e-approval-1");
+        await client.WaitForWorkflowStartAsync("e2e-approval-1");
+        await Task.Delay(TimeSpan.FromSeconds(1));
+        await client.RaiseEventAsync("e2e-approval-1", "approve", "ok");
+        await client.WaitForWorkflowCompletionAsync("e2e-approval-1");
+    }
+    catch (Exception ex)
+    {
+        app.Logger.LogError(ex, "approval fixture failed");
+    }
 });
 
 app.Run();

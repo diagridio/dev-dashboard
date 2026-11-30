@@ -4,6 +4,7 @@ package e2e_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -25,16 +26,13 @@ func waitApprovalDetail(t *testing.T, base, appID string, d time.Duration) strin
 	path := "/api/workflows/" + url.PathEscape(appID) + "/" + approvalInstanceID
 	var body string
 	var status int
-	deadline := time.Now().Add(d)
-	for time.Now().Before(deadline) {
+	waitForMsg(t, d, func() bool {
 		body, status = getJSON(t, base, path)
-		if status == http.StatusOK && strings.Contains(body, `"status":"Completed"`) {
-			return body
-		}
-		time.Sleep(time.Second)
-	}
-	t.Fatalf("%s not completed within %s (last status %d): %s", path, d, status, body)
-	return ""
+		return status == http.StatusOK && strings.Contains(body, `"status":"Completed"`)
+	}, func() string {
+		return fmt.Sprintf("%s not completed (last status %d): %s", path, status, body)
+	})
+	return body
 }
 
 // assertApprovalWait decodes a /api/workflows/<app>/e2e-approval-1 response
@@ -62,7 +60,7 @@ func assertApprovalWait(t *testing.T, body string) {
 		case timerIdx < 0 && ev.Type == "TimerCreated" && ev.TimerOrigin != nil && ev.TimerOrigin.Kind == "externalEvent":
 			timerIdx = i
 			require.Equal(t, "approve", ev.TimerOrigin.EventName, "timer origin event name")
-			require.Nil(t, ev.FireAt, "a wait with no timeout must have no fireAt, got %s", ev.FireAt)
+			require.Truef(t, fireAtAbsent(ev.FireAt), "a wait with no timeout must have no fireAt, got %s", ev.FireAt)
 		case timerIdx >= 0 && raisedIdx < 0 && ev.Type == "EventRaised" && ev.Name == "approve":
 			raisedIdx = i
 		}
@@ -76,4 +74,10 @@ func assertApprovalWait(t *testing.T, body string) {
 func requireApprovalWait(t *testing.T, base, appID string, d time.Duration) {
 	t.Helper()
 	assertApprovalWait(t, waitApprovalDetail(t, base, appID, d))
+}
+
+// fireAtAbsent reports whether a decoded fireAt means "no timeout": the key is
+// missing or explicitly null.
+func fireAtAbsent(raw json.RawMessage) bool {
+	return len(raw) == 0 || string(raw) == "null"
 }
