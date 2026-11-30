@@ -3,6 +3,7 @@
 package workflow
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -354,6 +355,30 @@ func TestDecodeTimerCreatedSentinelHasNoFireAt(t *testing.T) {
 	require.Nil(t, ex.History[2].FireAt)
 	require.NotNil(t, ex.History[2].TimerOrigin)
 	require.Equal(t, "externalEvent", ex.History[2].TimerOrigin.Kind)
+}
+
+func TestDecodeTimerCreatedNearSentinelKeepsFireAt(t *testing.T) {
+	base := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
+	ev := &protos.TimerCreatedEvent{
+		FireAt: &timestamppb.Timestamp{Seconds: 253402300799, Nanos: 999999998},
+		Origin: &protos.TimerCreatedEvent_ExternalEvent{ExternalEvent: &protos.TimerOriginExternalEvent{Name: "approve"}},
+	}
+	ex := DecodeExecution("app", "inst", timerHistory(base, ev), "")
+	require.NotNil(t, ex.History[2].FireAt, "only the exact sentinel means no timeout")
+}
+
+func TestHistoryEventJSONOmitsSentinelFireAt(t *testing.T) {
+	base := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
+	ev := &protos.TimerCreatedEvent{
+		Name:   proto.String("approve"),
+		FireAt: &timestamppb.Timestamp{Seconds: 253402300799, Nanos: 999999999},
+		Origin: &protos.TimerCreatedEvent_ExternalEvent{ExternalEvent: &protos.TimerOriginExternalEvent{Name: "approve"}},
+	}
+	ex := DecodeExecution("app", "inst", timerHistory(base, ev), "")
+	b, err := json.Marshal(ex.History[2])
+	require.NoError(t, err)
+	require.NotContains(t, string(b), `"fireAt"`)
+	require.Contains(t, string(b), `"timerOrigin":{"kind":"externalEvent","eventName":"approve"}`)
 }
 
 func TestDecodeTaskScheduledTaskExecutionID(t *testing.T) {

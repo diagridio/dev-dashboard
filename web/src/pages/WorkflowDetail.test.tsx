@@ -10,6 +10,7 @@ import { RefreshProvider } from '../lib/refresh'
 import { WorkflowDetail, EventRow } from './WorkflowDetail'
 import type { WorkflowHistoryEvent } from '../types/workflow'
 import { ToastProvider, type ToastHandle } from '../lib/toast'
+import { formatDateTime } from '../lib/wallclock'
 
 function renderDetail(client?: QueryClient, entry = '/workflows/order/abc', withToastProvider = false) {
   // Always use a fresh client to avoid cross-test cache pollution
@@ -1603,6 +1604,44 @@ describe('WorkflowDetail — Waiting on', () => {
     expect(all[0]).not.toHaveClass('dim')
     expect(all[1]).toHaveClass('dim')
     expect(all[2]).toHaveClass('dim')
+  })
+
+  it("shows the full fire time in the timer chip's tooltip", async () => {
+    serve([{ sequenceId: 0, timestamp: at(-1_000), type: 'TimerCreated', name: 'nightly', fireAt: at(57 * 60_000) }])
+    renderDetail()
+    const [chip] = chips(await waitingField())
+    expect(chip).toHaveTextContent('fires in 57m 00s')
+    expect(chip).toHaveAttribute('title', formatDateTime(at(57 * 60_000)))
+  })
+
+  it('names the retried activity in a retry chip', async () => {
+    serve([
+      { sequenceId: 0, timestamp: at(-3_000), type: 'TaskScheduled', name: 'ChargeCard', taskExecutionId: 'te-1' },
+      { sequenceId: 1, timestamp: at(-2_000), type: 'TaskFailed', scheduledId: 0 },
+      {
+        sequenceId: 2, timestamp: at(-1_000), type: 'TimerCreated',
+        timerOrigin: { kind: 'activityRetry', taskExecutionId: 'te-1' }, fireAt: at(5_000),
+      },
+      {
+        sequenceId: 3, timestamp: at(-1_000), type: 'TimerCreated',
+        timerOrigin: { kind: 'activityRetry', taskExecutionId: 'te-9' }, fireAt: at(5_000),
+      },
+    ])
+    renderDetail()
+    const all = chips(await waitingField())
+    expect(all).toHaveLength(2)
+    expect(all[0]).toHaveTextContent('retry ChargeCard · in 5s')
+    expect(all[1]).toHaveTextContent(/^retry · in 5s$/)
+  })
+
+  it('ticks a countdown across a re-render', async () => {
+    serve([{ sequenceId: 0, timestamp: at(-1_000), type: 'TimerCreated', fireAt: at(10_000) }])
+    renderDetail()
+    const field = await waitingField()
+    expect(chips(field)[0]).toHaveTextContent('fires in 10s')
+    vi.setSystemTime(NOW + 2_000)
+    // The page's 1-second wall clock re-renders it and reads the new time.
+    await waitFor(() => expect(chips(field)[0]).toHaveTextContent('fires in 8s'), { timeout: 2_500 })
   })
 
   it('links resume to the latest ExecutionSuspended row', async () => {
