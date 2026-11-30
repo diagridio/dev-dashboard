@@ -595,16 +595,18 @@ Don't re-implement copy/download buttons per builder.
 - **Expandable table rows:** a row that opens its detail in place (State records,
   actor state keys) toggles from a click anywhere on the `<tr>`, not from a button or
   link inside it. The first text cell starts with a caret, `▸` when closed and `▾`
-  when open, in an `aria-hidden` span with `marginRight: 6`. The open row gets
-  `className="sel"`, and the detail renders in a following
-  `<tr><td colSpan={n} style={{ background: 'var(--surface)' }}>`. Give the row
+  when open, in an `aria-hidden` span with the `.mr6` class. The open row gets
+  `className="sel"` (it keeps its tint on hover), and the detail renders in a following
+  `<tr className="rowexp"><td colSpan={n}>`; `.rowexp` sets the surface background and
+  a normal cursor. Use `.subkey` for a small secondary label next to a key, and
+  `.statev-bar` and `.statev-note` for the bar above and the note below a value. Give the row
   `tabIndex={0}`, `aria-expanded`, and toggle on Enter/Space too. Collapsible
   *cards* (workflow history events) use the same idea through `details.evd` and its
   rotating `.caret` instead; don't mix the two in one list.
   ```tsx
   <tr className={open ? 'sel' : undefined} tabIndex={0} aria-expanded={open}
       onClick={toggle} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle() } }}>
-    <td className="mono"><span aria-hidden="true" style={{ marginRight: 6 }}>{open ? '▾' : '▸'}</span>{key}</td>
+    <td className="mono"><span aria-hidden="true" className="mr6">{open ? '▾' : '▸'}</span>{key}</td>
   ```
 - **Search filters as you type:** a list filter is a `.search` label (`🔍` + an
   `<input>` with a placeholder ending in `…` and an `aria-label`) inside `.filters`.
