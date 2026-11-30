@@ -39,6 +39,18 @@ func TestParseActorKeyClassic(t *testing.T) {
 	require.Equal(t, []string{"Counter", "a", "count", SchemeClassic}, []string{typ, id, name, scheme})
 }
 
+func TestParseActorKeyMalformedNext(t *testing.T) {
+	for _, bad := range []string{"actors-next:foo", "actors-next:Cart::x", "actors-next:Cart:%ZZ:x"} {
+		_, _, _, _, ok := parseActorKey(bad)
+		require.False(t, ok, bad)
+	}
+}
+
+func TestSchemeOfClassicOnly(t *testing.T) {
+	items := []state.Item{{LogicalKey: "Counter||a||count"}}
+	require.Equal(t, SchemeClassic, SchemeOf(items, "Counter", nil))
+}
+
 func TestNextSearch(t *testing.T) {
 	require.Equal(t, "actors-next:Cart:", nextSearch("Cart", nil))
 	id := "id with space"

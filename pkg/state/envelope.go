@@ -30,6 +30,10 @@ func unwrapEnvelope(b []byte) (value []byte, env *Envelope, ok bool) {
 	if len(t) == 0 || t[0] != '{' || !utf8.Valid(b) {
 		return nil, nil, false
 	}
+	// Cheap pre-check: ordinary JSON values on list pages skip the full unmarshal.
+	if !bytes.Contains(t, []byte(`"magic"`)) {
+		return nil, nil, false
+	}
 	var w struct {
 		Header *struct {
 			Magic             *int            `json:"magic"`

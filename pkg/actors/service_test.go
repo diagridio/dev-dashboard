@@ -596,3 +596,68 @@ func TestScanSchemesDedupes(t *testing.T) {
 		t.Fatalf("items: %+v", items)
 	}
 }
+
+// pagedStore serves a fixed number of pages per search; a search not in pages
+// is endless.
+type pagedStore struct {
+	fakeStore
+	pages map[string]int
+}
+
+func (p *pagedStore) List(_ context.Context, q state.ListQuery) (state.ListResult, error) {
+	p.mu.Lock()
+	p.queries = append(p.queries, q)
+	p.mu.Unlock()
+	n, ok := p.pages[q.Search]
+	page := len(q.PageToken)
+	next := q.PageToken + "x"
+	if ok && page+1 >= n {
+		next = ""
+	}
+	return state.ListResult{Items: []state.Item{{LogicalKey: fmt.Sprintf("Deck||d%s-%s||k", q.Search, q.PageToken)}}, NextToken: next}, nil
+}
+
+func (p *pagedStore) count(search string) int {
+	n := 0
+	for _, q := range p.queries {
+		if q.Search == search {
+			n++
+		}
+	}
+	return n
+}
+
+func TestScanSchemesSharedBudgetRemainder(t *testing.T) {
+	// Classic uses 2 of the 4 pages in the budget; the endless Next search
+	// gets only the remainder (2 pages) and is truncated there.
+	store := &pagedStore{pages: map[string]int{"Deck||": 2}}
+	_, truncated, err := scanSchemes(context.Background(), store, "orders", "Deck||", "actors-next:Deck:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !truncated {
+		t.Fatal("want truncated")
+	}
+	if got := store.count("Deck||"); got != 2 {
+		t.Fatalf("classic pages %d", got)
+	}
+	if got := store.count("actors-next:Deck:"); got != 2 {
+		t.Fatalf("next pages %d, want the remaining budget (2)", got)
+	}
+}
+
+func TestScanSchemesClassicEndsAtBudget(t *testing.T) {
+	// Classic ends exactly at the budget with a Next search left: Next is
+	// skipped and the result is truncated.
+	store := &pagedStore{pages: map[string]int{"Deck||": maxScanKeys / statePageSize}}
+	_, truncated, err := scanSchemes(context.Background(), store, "orders", "Deck||", "actors-next:Deck:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !truncated {
+		t.Fatal("want truncated")
+	}
+	if got := store.count("actors-next:Deck:"); got != 0 {
+		t.Fatalf("next search ran %d times", got)
+	}
+}

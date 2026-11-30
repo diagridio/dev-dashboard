@@ -319,11 +319,31 @@ func TestRecordEnvelope(t *testing.T) {
 func TestRecordEnvelopeTruncation(t *testing.T) {
 	f := newFakeStore()
 	big := strings.Repeat("x", maxValueBytes+10)
-	f.set("app||a", `{"header":{"magic":209,"formatVersion":1,"formKind":2,"serializerId":"s","serializerVersion":1},"value":"`+big+`"}`)
+	stored := `{"header":{"magic":209,"formatVersion":1,"formKind":2,"serializerId":"s","serializerVersion":1},"value":"` + big + `"}`
+	f.set("app||a", stored)
 	r, err := New(f, f).Record(context.Background(), "app||a")
 	require.NoError(t, err)
 	require.True(t, r.Truncated)
 	require.True(t, r.RawTruncated)
 	require.LessOrEqual(t, len(r.Value), maxValueBytes)
 	require.LessOrEqual(t, len(r.Raw), maxValueBytes)
+	// Each side is cut independently: Value is a prefix of the unwrapped JSON,
+	// Raw a prefix of the stored text.
+	require.True(t, strings.HasPrefix(`"`+big+`"`, r.Value))
+	require.True(t, strings.HasPrefix(stored, r.Raw))
+}
+
+func TestRecordEnvelopeRawOverLimitValueUnder(t *testing.T) {
+	f := newFakeStore()
+	const hdr = `{"header":{"magic":209,"formatVersion":1,"formKind":2,"serializerId":"s","serializerVersion":1},"value":`
+	inner := `"` + strings.Repeat("x", maxValueBytes-100) + `"`
+	stored := hdr + inner + `}`
+	require.Greater(t, len(stored), maxValueBytes)
+	f.set("app||a", stored)
+	r, err := New(f, f).Record(context.Background(), "app||a")
+	require.NoError(t, err)
+	require.True(t, r.RawTruncated)
+	require.False(t, r.Truncated)
+	require.Equal(t, inner, r.Value)
+	require.True(t, strings.HasPrefix(stored, r.Raw))
 }

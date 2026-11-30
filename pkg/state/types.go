@@ -99,7 +99,7 @@ type Record struct {
 	ContentType  string     `json:"contentType,omitempty"`
 	// Format, Raw, RawTruncated and Envelope are set only for a recognised
 	// envelope. Value then holds the unwrapped JSON (Truncated refers to it)
-	// and Raw the stored text.
+	// and Raw the stored value rendered as text, envelope included.
 	Format       string    `json:"format,omitempty"`
 	Raw          string    `json:"raw,omitempty"`
 	RawTruncated bool      `json:"rawTruncated,omitempty"`

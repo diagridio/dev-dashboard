@@ -66,6 +66,8 @@ func splitNextKey(logical string) (typ, id, name string, ok bool) {
 // else is the classic "type||id||key" form (key may itself contain "||").
 func parseActorKey(logical string) (typ, id, name, scheme string, ok bool) {
 	if strings.HasPrefix(logical, NextKeyPrefix) {
+		// A key with the actors-next: prefix that fails to parse is not retried
+		// as classic (deliberate).
 		typ, id, name, ok = splitNextKey(logical)
 		if !ok {
 			return "", "", "", "", false

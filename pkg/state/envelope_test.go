@@ -25,3 +25,9 @@ func TestUnwrapEnvelope(t *testing.T) {
 		require.False(t, ok, no)
 	}
 }
+
+func TestUnwrapEnvelopeWrongTypedHeader(t *testing.T) {
+	bad := `{"header":{"magic":209,"formatVersion":1,"formKind":"x","serializerId":"s","serializerVersion":1},"value":{"count":3}}`
+	_, _, ok := unwrapEnvelope([]byte(bad))
+	require.False(t, ok)
+}
