@@ -92,15 +92,15 @@ function RecordPanel({
         {data.format ? (
           <StateValueView record={data} />
         ) : (
-        <CodeBlock
-          value={decoded ?? data.value}
-          kind="json"
-          wrap
-          label={decoded ? 'Raw value' : 'Value'}
-          copyValue={data.value}
-          copyText={decoded ? '⧉ Copy raw' : undefined}
-          copyTitle={decoded ? 'Copy the raw base64, not the decoded rendering' : undefined}
-        />
+          <CodeBlock
+            value={decoded ?? data.value}
+            kind="json"
+            wrap
+            label={decoded ? 'Raw value' : 'Value'}
+            copyValue={data.value}
+            copyText={decoded ? '⧉ Copy raw' : undefined}
+            copyTitle={decoded ? 'Copy the raw base64, not the decoded rendering' : undefined}
+          />
         )}
         <div className="muted" style={{ marginTop: 8, fontSize: 12 }}>
           {formatSize(data.size)} · version {data.etag || <span className="faint">—</span>} ·{' '}

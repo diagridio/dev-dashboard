@@ -49,19 +49,19 @@ function serve(over: Record<string, unknown> = {}) {
 describe('ActorType', () => {
   const NEXT_TIP = "Actors.Next apps send these settings to Dapr over the actor stream; the Dashboard can't read them."
 
-  it('shows the Next config reason for actors-next', async () => {
-    serve({ scheme: 'actors-next', configUnavailable: { reason: 'gRPC app: no /dapr/config' } })
+  it.each(['actors-next', 'mixed'])('shows the Next config reason for %s', async (scheme) => {
+    serve({ scheme, configUnavailable: { reason: 'gRPC app: no /dapr/config' } })
     renderAt()
     await screen.findByRole('link', { name: 'one' })
-    expect(document.querySelectorAll(`[title="${NEXT_TIP}"]`).length).toBeGreaterThan(0)
-    expect(document.querySelector('[title="gRPC app: no /dapr/config"]')).toBeNull()
+    expect(screen.getAllByTitle(NEXT_TIP).length).toBeGreaterThan(0)
+    expect(screen.queryByTitle('gRPC app: no /dapr/config')).toBeNull()
   })
 
   it('keeps the original config reason for classic', async () => {
     serve({ scheme: 'classic', configUnavailable: { reason: 'gRPC app: no /dapr/config' } })
     renderAt()
     await screen.findByRole('link', { name: 'one' })
-    expect(document.querySelectorAll('[title="gRPC app: no /dapr/config"]').length).toBeGreaterThan(0)
+    expect(screen.getAllByTitle('gRPC app: no /dapr/config').length).toBeGreaterThan(0)
   })
 
   it('lists IDs with counts, chips and links, plus the note', async () => {

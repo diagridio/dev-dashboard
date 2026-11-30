@@ -20,8 +20,8 @@ export function StateValueView({ record }: { record: StateRecord }) {
   const stored = record.raw ?? record.value
   const truncated = raw ? record.rawTruncated : record.truncated
   return (
-    <div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+    <div data-testid="state-value">
+      <div className="ctrlset statev-bar">
         <span className="chip">Actors.Next</span>
         <button
           type="button"
@@ -41,7 +41,7 @@ export function StateValueView({ record }: { record: StateRecord }) {
         copyTitle="Copies the stored value, envelope included"
       />
       {truncated && (
-        <div className="muted" style={{ marginTop: 8, fontSize: 12 }}>
+        <div className="muted statev-note">
           truncated at 1 MB
         </div>
       )}

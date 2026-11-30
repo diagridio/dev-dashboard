@@ -448,6 +448,11 @@ a.chip:hover { border-color: var(--accent-bright); text-decoration: underline; }
 .clock { display: inline-flex; align-items: baseline; gap: 7px; font-family: var(--mono); font-weight: 700; font-size: 15px; padding: 4px 11px; border-radius: 8px; background: var(--run-bg); color: var(--run-fg); font-variant-numeric: tabular-nums; }
 .clock.stopped { background: var(--surface-2); color: var(--muted); }
 .clock .lbl2 { font-size: 8.5px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; opacity: .85; }
+.statev-bar { margin-bottom: 8px; }
+.statev-note { margin-top: 8px; font-size: 12px; }
+.mr6 { margin-right: 6px; }
+.subkey { font-size: 11px; font-weight: 400; }
+.rowexp { background: var(--surface); }
 .ctrlset { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .filters { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
 /* A native <select> is as wide as its longest option; cap it so one long app

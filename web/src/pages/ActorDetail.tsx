@@ -96,7 +96,7 @@ export function ActorDetail() {
           )}
           <div className="card">
             <div className="tablewrap">
-              <table className="t">
+              <table className="t click">
                 <thead>
                   <tr>
                     <th>Key</th>
@@ -167,7 +167,6 @@ function StateRow({ item, type, id, store }: { item: ActorStateItem; type: strin
     <>
       <tr
         className={open ? 'sel' : undefined}
-        style={{ cursor: 'pointer' }}
         tabIndex={0}
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
@@ -179,13 +178,13 @@ function StateRow({ item, type, id, store }: { item: ActorStateItem; type: strin
         }}
       >
         <td className="mono b">
-          <span aria-hidden="true" style={{ marginRight: 6 }}>
+          <span aria-hidden="true" className="mr6">
             {open ? '▾' : '▸'}
           </span>
           {item.scheme === 'actors-next' ? (
             <>
               {item.name}
-              <div className="mono muted" style={{ fontSize: 11, fontWeight: 400 }}>
+              <div className="mono muted subkey">
                 {item.key}
               </div>
             </>
@@ -195,7 +194,7 @@ function StateRow({ item, type, id, store }: { item: ActorStateItem; type: strin
         </td>
         <td className="mono">
           {item.format && (
-            <span className="chip" style={{ marginRight: 6 }}>
+            <span className="chip mr6">
               Actors.Next
             </span>
           )}
@@ -205,7 +204,7 @@ function StateRow({ item, type, id, store }: { item: ActorStateItem; type: strin
       </tr>
       {open && (
         <tr>
-          <td colSpan={3} style={{ background: 'var(--surface)' }}>
+          <td colSpan={3} className="rowexp">
             {rec.isLoading && <span className="muted">Loading…</span>}
             {rec.error && <span className="muted">{rec.error.message}</span>}
             {rec.data && rec.data.format ? (

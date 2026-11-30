@@ -158,7 +158,7 @@ describe('ActorDetail', () => {
     )
     renderAt()
     await userEvent.click((await screen.findByText('crates')).closest('tr') as HTMLElement)
-    const pre = async () => (await screen.findByRole('button', { name: 'Raw' })).closest('div')!.parentElement!.querySelector('pre')!
+    const pre = async () => (await screen.findByTestId('state-value')).querySelector('pre')!
     await waitFor(async () => expect((await pre()).textContent).toContain('"count": 5'))
     await userEvent.click(screen.getByRole('button', { name: 'Raw' }))
     expect((await pre()).textContent).toContain('"magic": 209')
