@@ -1,6 +1,6 @@
 # Enterprise diagnostics demo
 
-Three small Dapr apps that, run together, put fixed data on every dev-dashboard page. The
+Four small Dapr apps that, run together, put fixed data on every dev-dashboard page. The
 theme is a diagnostics system for the starship Enterprise. It's a local tool for manual
 testing and for capturing screenshots. It isn't part of the dashboard binary or of `make test`.
 
@@ -14,7 +14,7 @@ rows every time. `make demo-reset` puts that scenario back.
 | Dapr CLI and runtime | 1.19.x, initialised with `dapr init` (Redis, placement, scheduler containers) |
 | Docker (or Podman) | any version `dapr init` supports |
 | Go | 1.26.10 or later (`engineering`, and building the dashboard) |
-| .NET SDK | 10.0 (`bridge` targets `net10.0`) |
+| .NET SDK | 10.0 (`bridge` and `transporter` target `net10.0`) |
 | Python + uv | Python 3.11 or later, [`uv`](https://docs.astral.sh/uv/) (`sickbay`) |
 | Node.js | 20, to build the dashboard (`make build`) and for `make screenshots` (the first run downloads Chromium) |
 
@@ -30,19 +30,19 @@ key prefix or separate database, so data from other apps also shows up on the da
    docker exec dapr_redis redis-cli FLUSHALL
    ```
 
-The demo's fixed ports must be free: apps 6001-6003, Dapr HTTP 3501-3503, Dapr gRPC
-50001-50003, and the dashboard on 9090.
+The demo's fixed ports must be free: apps 6001-6005 (`transporter` uses 6004 and 6005), Dapr HTTP
+3501-3504, Dapr gRPC 50001-50004, and the dashboard on 9090.
 
 ## 2. Run it (two terminals)
 
-Terminal 1, from the repo root, starts all three apps with `dapr run -f`:
+Terminal 1, from the repo root, starts all four apps with `dapr run -f`:
 
 ```sh
 make demo
 ```
 
 Wait until each app logs that it's seeded: `engineering` logs `demo seeded`, `bridge` logs
-`Bridge demo seeded`, and `sickbay` logs a `starfleet-command fleet-status: ...` line. Ctrl-C stops all three apps. If the terminal is gone,
+`Bridge demo seeded`, `transporter` logs `Transporter demo seeded`, and `sickbay` logs a `starfleet-command fleet-status: ...` line. Ctrl-C stops all four apps. If the terminal is gone,
 run `cd demo && dapr stop -f .` instead.
 
 Terminal 2, from the repo root, builds and starts the dashboard:
@@ -60,6 +60,7 @@ The dashboard opens at <http://localhost:9090>.
 |---|---|---|---|
 | `engineering` | Go (go-sdk 1.16) | Workflows: `DiagnosticSweep` parents with `SubsystemCheck` children, activities, a durable timer, an external event, a 1.19 data reference (large payload in `binarystore.in-memory`); service-invocation target; cron input binding | Workflows, Workflow detail, Apps, App detail, Logs |
 | `bridge` | .NET (`Dapr.*` 1.19.0) | Actors `SubsystemActor` and `DeckActor` with reminders that carry data, a `status-poll` actor timer, a `SetPowerLevelAsync` method to invoke and per-type config (idle timeout, reentrancy); pub/sub publish; service invocation to `engineering` and `sickbay`; secret store read | Actors, Actor type, Actor detail, Apps, App detail, Logs |
+| `transporter` | .NET (`Dapr.Actors.Next` 1.19.1) | Actors.Next actor `TransporterActor` with `pattern-buffer` state, a `CalibrateEmitters` reminder, a `BufferCheck` timer and a two-argument `Energize` method. Its sidecar uses a gRPC app channel | Actors, Actor type, Actor detail, Apps, App detail, Logs |
 | `sickbay` | Python (`dapr[workflow,fastapi]` 1.19.0) | Declarative (`red-alert-sub`) and programmatic (`diagnostics.results`) subscriptions; state store writes; a small `CrewHealthScan` workflow; a call through the `starfleet-command` HTTPEndpoint | Subscriptions, State, HTTP Endpoints, Workflows, Apps, Logs |
 | shared (`resources/`) | — | Redis state store (actor store) and pub/sub, cron binding, local-file secret store, `binarystore.in-memory`, Configuration `diagnostics` (tracing, a feature flag), Resiliency `ship-systems`, HTTPEndpoint `starfleet-command` with a secret-backed header | Components, Configurations, Resiliency, HTTP Endpoints, Control Plane |
 
@@ -74,6 +75,13 @@ The seeded scenario:
   deck-01, deck-07, deck-12. `SubsystemActor` has a 30 minute idle timeout and reentrancy off;
   `DeckActor` has a 10 minute idle timeout and reentrancy on (depth 8). To try **Invoke**, call
   `SetPowerLevelAsync` on `shields` with the body `{"level": 80}`.
+- **Actors.Next:** `TransporterActor` pad-1 (`away-team`, integrity 99), pad-2 (`cargo`, 97) and
+  pad-3 (`idle`, 100), each with a 24 h `CalibrateEmitters` reminder, and a 30 minute
+  `BufferCheck` timer on pad-1. The Dashboard shows this state with an `Actors.Next` label and a
+  Raw toggle for the stored envelope. The idle timeout and reentrancy show as unavailable,
+  because Actors.Next apps send their settings to Dapr over the actor stream. To try a
+  two-argument **Invoke**, call `Energize` on `pad-2` with the body
+  `{"target": "deck-07", "crew": 3}`.
 - **State:** `crewlog-0001` to `crewlog-0006`, `alert-RA-0001` to `alert-RA-0004` (delivered
   through `red-alert`), and `result-DR-0001` (delivered through `diagnostics.results`).
 
@@ -92,7 +100,7 @@ make demo-reset
 ```
 
 This asks each app to delete its demo data and seed it again, then waits (up to 120 s) until
-all three report seeded. It exits non-zero and names the app if one doesn't finish in time.
+all four report seeded. It exits non-zero and names the app if one doesn't finish in time.
 It only touches the demo's own workflow instances, actors and state keys.
 
 If resets keep failing or hang, stop the demo and run `dapr uninstall && dapr init` (this
