@@ -582,6 +582,8 @@ Actors.Next state is read from the actor state store the Dashboard picks for the
 
 When you invoke an Actors.Next actor, method names are case-sensitive. Pass one argument as its JSON value, or several as one JSON object keyed by parameter name. An unknown method returns 500 "Unknown actor method". These apps don't serve `/dapr/config`, so the idle timeout and reentrancy show as unavailable.
 
+On a very large state store the scan may stop before it reaches Actors.Next keys. The page then says the list is truncated.
+
 ## Subscriptions
 
 The **Subscriptions** page lists the pub/sub subscriptions across all apps, with their type (declarative, programmatic or streaming), topic and routes. Subscriptions with several rules expand to show every match expression.
