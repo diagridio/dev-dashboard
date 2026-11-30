@@ -146,6 +146,7 @@ export function ActorDetail() {
         appId={data.appId}
         actorType={actorType}
         actorId={actorId}
+        scheme={data.scheme}
       />
       <ConfirmDialog
         open={pendingDelete !== null}

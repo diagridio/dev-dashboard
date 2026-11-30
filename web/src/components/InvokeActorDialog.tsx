@@ -15,7 +15,12 @@ interface Props {
   actorType: string
   actorId?: string
   suggestedIds?: string[]
+  scheme?: string
 }
+
+const NEXT_HINT =
+  'Actors.Next actors: method names are case-sensitive. Pass one argument as its JSON value, or several as one JSON object keyed by parameter name.'
+const CLASSIC_HINT = ".NET actors: methods with more than one parameter can't be called this way."
 
 const VERBS: InvokeVerb[] = ['GET', 'POST', 'PUT', 'DELETE']
 
@@ -27,7 +32,7 @@ function prettyBody(body: string): string {
   }
 }
 
-export function InvokeActorDialog({ open, onClose, appKey, appId, actorType, actorId, suggestedIds }: Props) {
+export function InvokeActorDialog({ open, onClose, appKey, appId, actorType, actorId, suggestedIds, scheme }: Props) {
   const [id, setId] = useState(actorId ?? '')
   const [method, setMethod] = useState('')
   const [verb, setVerb] = useState<InvokeVerb>('POST')
@@ -164,7 +169,8 @@ export function InvokeActorDialog({ open, onClose, appKey, appId, actorType, act
               value={body}
               onChange={(e) => setBody(e.target.value)}
             />
-            <p className="muted">.NET actors: methods with more than one parameter can't be called this way.</p>
+            {scheme !== 'actors-next' && <p className="muted">{CLASSIC_HINT}</p>}
+            {scheme !== 'classic' && <p className="muted">{NEXT_HINT}</p>}
             {bodyError && <p className="field-err">{bodyError}</p>}
           </div>
 
