@@ -83,8 +83,10 @@ export function WaitingOn(props: {
   now: number
   appId: string
   store?: string
+  /** Canonical index of the latest ExecutionSuspended row, for the resume chip's link. */
+  suspendedIndex?: number
 }): JSX.Element | null {
-  const { items, status, now, appId, store } = props
+  const { items, status, now, appId, store, suspendedIndex } = props
   if (status !== 'Running' && status !== 'Suspended') return null
   const suspended = status === 'Suspended'
   const shown = items.slice(0, MAX_CHIPS)
@@ -98,7 +100,14 @@ export function WaitingOn(props: {
           <span className="faint">{EMPTY_MESSAGE}</span>
         ) : (
           <span className="waitchips">
-            {suspended && <span className="waitchip">resume</span>}
+            {suspended &&
+              (suspendedIndex !== undefined ? (
+                <a className="waitchip" href={`#${eventAnchorId(suspendedIndex)}`}>
+                  resume
+                </a>
+              ) : (
+                <span className="waitchip">resume</span>
+              ))}
             {shown.map((item) => (
               <WaitChip
                 key={item.index}

@@ -31,6 +31,14 @@ import { getHistoryOrder, setHistoryOrder } from '../lib/prefs'
 
 const TERMINAL_STATUSES: WorkflowStatus[] = ['Completed', 'Failed', 'Terminated']
 
+/** Index of the last event of `type` in `events`, or undefined when there is none. */
+function lastIndexOfType(events: WorkflowHistoryEvent[], type: string): number | undefined {
+  for (let i = events.length - 1; i >= 0; i--) {
+    if (events[i].type === type) return i
+  }
+  return undefined
+}
+
 function isTerminal(status: WorkflowStatus): boolean {
   return TERMINAL_STATUSES.includes(status)
 }
@@ -394,7 +402,7 @@ export function WorkflowDetail() {
   // not on every render (e.g. order toggle, hover state). Must be before early returns
   // to satisfy the Rules of Hooks.
   const _history = execution?.history ?? []
-  const { canonicalIndex, pairIndex, open, openIndexes, timerLabels } = useMemo(() => {
+  const { canonicalIndex, pairIndex, open, openIndexes, timerLabels, suspendedIndex } = useMemo(() => {
     const ascending = sortHistoryForDisplay(_history)
     const ci = new Map<WorkflowHistoryEvent, number>()
     ascending.forEach((e, i) => ci.set(e, i))
@@ -407,6 +415,7 @@ export function WorkflowDetail() {
       open: items,
       openIndexes: new Set(items.map((item) => item.index)),
       timerLabels: buildTimerLabels(ascending),
+      suspendedIndex: lastIndexOfType(ascending, 'ExecutionSuspended'),
     }
   }, [_history])
 
@@ -698,6 +707,7 @@ export function WorkflowDetail() {
           now={now}
           appId={appId ?? execution.appId}
           store={store}
+          suspendedIndex={suspendedIndex}
         />
       </div>
 

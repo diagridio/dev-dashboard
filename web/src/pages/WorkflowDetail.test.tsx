@@ -1605,6 +1605,32 @@ describe('WorkflowDetail — Waiting on', () => {
     expect(all[2]).toHaveClass('dim')
   })
 
+  it('links resume to the latest ExecutionSuspended row', async () => {
+    serve(
+      [
+        { sequenceId: 0, timestamp: at(-12_000), type: 'TaskScheduled', name: 'ChargeCard' },
+        { sequenceId: -1, timestamp: at(-10_000), type: 'ExecutionSuspended' },
+        { sequenceId: -1, timestamp: at(-8_000), type: 'ExecutionResumed' },
+        { sequenceId: -1, timestamp: at(-6_000), type: 'ExecutionSuspended' },
+      ],
+      'Suspended',
+    )
+    renderDetail()
+    const resume = chips(await waitingField())[0]
+    expect(resume).toHaveTextContent(/^resume$/)
+    expect(resume.tagName).toBe('A')
+    expect(resume).toHaveAttribute('href', '#event-4')
+  })
+
+  it('shows resume as plain text when the history has no ExecutionSuspended', async () => {
+    serve([{ sequenceId: 0, timestamp: at(-12_000), type: 'TaskScheduled', name: 'ChargeCard' }], 'Suspended')
+    renderDetail()
+    const resume = chips(await waitingField())[0]
+    expect(resume).toHaveTextContent(/^resume$/)
+    expect(resume.tagName).toBe('SPAN')
+    expect(resume).not.toHaveAttribute('href')
+  })
+
   it.each(['Pending', 'Completed', 'Failed', 'Terminated'])('hides Waiting on for %s', async (status) => {
     // An open TaskScheduled (e.g. a WhenAny loser on a Completed instance) must not show.
     serve([{ sequenceId: 0, timestamp: at(-12_000), type: 'TaskScheduled', name: 'Loser' }], status)
