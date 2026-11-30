@@ -13,7 +13,7 @@ INTERVAL="${RESET_POLL_INTERVAL:-1}"
 # Order matters: sickbay first, so it reports seeded=false before bridge's reseed
 # polls it. Otherwise bridge can publish its alerts before sickbay's reset
 # deletes the alert/result keys, and those records go missing.
-APPS=("sickbay:6003" "engineering:6001" "bridge:6002")
+APPS=("sickbay:6003" "engineering:6001" "bridge:6002" "transporter:6004")
 
 for entry in "${APPS[@]}"; do
   name="${entry%%:*}"; port="${entry##*:}"

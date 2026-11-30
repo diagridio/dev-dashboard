@@ -49,6 +49,11 @@ export const TARGETS = [
       await page.getByLabel('Body').fill('{"level": 80}')
     },
   },
+  {
+    name: 'actor-detail-next',
+    path: '/actors/transporter/TransporterActor/pad-1',
+    waitFor: ['CalibrateEmitters', 'BufferCheck'],
+  },
   // Bridge publishes the alerts/results after sickbay seeds the crew log.
   { name: 'state', path: '/state?app=sickbay', waitFor: ['crewlog-0001', 'alert-RA-0004', 'result-DR-0001'] },
   {

@@ -1,5 +1,5 @@
 # Multi-app run file for the Enterprise diagnostics demo.
-# Start with `make demo` (or `cd demo && dapr run -f .`); Ctrl-C stops all three apps.
+# Start with `make demo` (or `cd demo && dapr run -f .`); Ctrl-C stops all four apps.
 version: 1
 common:
   resourcesPath: ./resources
@@ -23,3 +23,12 @@ apps:
     daprHTTPPort: 3503
     daprGRPCPort: 50003
     command: ["uv", "run", "uvicorn", "app.main:app", "--port", "6003"]
+  # Dapr.Actors.Next opens its actor stream over a gRPC app channel, so this sidecar talks to
+  # the app's HTTP/2 endpoint (6005). The demo control endpoints stay on HTTP/1 (6004).
+  - appID: transporter
+    appDirPath: ./transporter
+    appPort: 6005
+    appProtocol: grpc
+    daprHTTPPort: 3504
+    daprGRPCPort: 50004
+    command: ["dotnet", "run", "--project", "Transporter.csproj"]
