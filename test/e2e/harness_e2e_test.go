@@ -182,13 +182,14 @@ func TestActorsNextDaprRun(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("actorsnextapp did not seed within timeout")
 	}
-	// Reminders live in the scheduler by actor type, not app ID, so delete
-	// "Tick" while daprd still runs; otherwise it fires an hour later on any
-	// app that hosts "Counter" (actorapp does too). Cleanups run last-in
+	// Reminders live in the scheduler by actor type and ID, not app ID, so
+	// delete "Tick" while daprd still runs rather than leave it to fire an
+	// hour later. (The type is "NextCounter", not actorapp's "Counter", so
+	// the two fixtures' reminders never collide.) Cleanups run last-in
 	// first-out, so this runs before dapr run is stopped.
 	t.Cleanup(func() {
 		req, err := http.NewRequest(http.MethodDelete,
-			fmt.Sprintf("http://127.0.0.1:%d/v1.0/actors/Counter/a/reminders/Tick", daprHTTPPort), nil)
+			fmt.Sprintf("http://127.0.0.1:%d/v1.0/actors/NextCounter/a/reminders/Tick", daprHTTPPort), nil)
 		if err != nil {
 			return
 		}

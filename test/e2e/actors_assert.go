@@ -157,13 +157,13 @@ func withTimerCheck(t *testing.T, base string, want actorExpect) actorExpect {
 }
 
 // assertActorsNext checks the Actors API against a seeded actorsnextapp (a
-// .NET Dapr.Actors.Next app): the "Counter" type row (whose config the
+// .NET Dapr.Actors.Next app): the "NextCounter" type row (whose config the
 // dashboard can't read from a gRPC app), the type detail's scheme and IDs,
 // actor a's "count" state envelope, its reminder "Tick" and timer "Beat",
 // the unwrapped state record, and live invokes of Get and Set.
 func assertActorsNext(t *testing.T, baseURL, appID, seedCount string) {
 	t.Helper()
-	const actorType = "Counter"
+	const actorType = "NextCounter"
 	wantIDs := []string{"a", "b", "c"}
 
 	var row actors.TypeRow

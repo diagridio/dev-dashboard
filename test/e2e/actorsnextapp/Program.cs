@@ -1,4 +1,4 @@
-// actorsnextapp is the Dapr.Actors.Next e2e fixture: one "Counter" actor
+// actorsnextapp is the Dapr.Actors.Next e2e fixture: one "NextCounter" actor
 // type. On startup it seeds actors a, b and c with SEED_COUNT through the
 // generated proxy, registers the reminder "Tick" and the timer "Beat" on a
 // through the daprd HTTP API, then prints ACTORS_NEXT_SEEDED.
@@ -35,7 +35,7 @@ static async Task SeedAsync(WebApplication app)
 
         foreach (var id in new[] { "a", "b", "c" })
         {
-            var actor = proxies.Create<ICounterActor>(ActorId.Create(id), "Counter");
+            var actor = proxies.Create<ICounterActor>(ActorId.Create(id), "NextCounter");
             // The actor stream to daprd comes up after startup; retry until
             // the actor type is placed.
             await RetryAsync(() => actor.Set("seed", seed, stopping), stopping);
@@ -45,13 +45,13 @@ static async Task SeedAsync(WebApplication app)
         using var http = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{daprPort}") };
         await RetryAsync(async () =>
         {
-            var res = await http.PostAsJsonAsync("/v1.0/actors/Counter/a/reminders/Tick",
+            var res = await http.PostAsJsonAsync("/v1.0/actors/NextCounter/a/reminders/Tick",
                 new { dueTime = "1h" }, stopping);
             res.EnsureSuccessStatusCode();
         }, stopping);
         await RetryAsync(async () =>
         {
-            var res = await http.PostAsJsonAsync("/v1.0/actors/Counter/a/timers/Beat",
+            var res = await http.PostAsJsonAsync("/v1.0/actors/NextCounter/a/timers/Beat",
                 new { dueTime = "1h", callback = "Beat" }, stopping);
             res.EnsureSuccessStatusCode();
         }, stopping);

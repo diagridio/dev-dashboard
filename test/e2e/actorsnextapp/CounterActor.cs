@@ -19,7 +19,7 @@ public interface ICounterActor : IActor
     Task Beat(CancellationToken cancellationToken = default);
 }
 
-[DaprActor("Counter")]
+[DaprActor("NextCounter")]
 public sealed class CounterActor(ActorActivationContext context) : Actor, ICounterActor
 {
     protected override ActorId Id => context.ActorId;
