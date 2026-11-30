@@ -18,6 +18,7 @@ function pretty(value: string): string {
 export function StateValueView({ record }: { record: StateRecord }) {
   const [raw, setRaw] = useState(false)
   const stored = record.raw ?? record.value
+  const truncated = raw ? record.rawTruncated : record.truncated
   return (
     <div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
@@ -39,6 +40,11 @@ export function StateValueView({ record }: { record: StateRecord }) {
         copyValue={stored}
         copyTitle="Copies the stored value, envelope included"
       />
+      {truncated && (
+        <div className="muted" style={{ marginTop: 8, fontSize: 12 }}>
+          truncated at 1 MB
+        </div>
+      )}
     </div>
   )
 }

@@ -51,9 +51,9 @@ export interface StateRecord {
 export interface StateEnvelope {
   formatVersion: number
   formKind: number
-  serializerId: number
+  serializerId: string
   serializerVersion: number
-  discriminator?: string
+  discriminator?: Record<string, unknown>
 }
 
 export interface StateDeleteResult {
