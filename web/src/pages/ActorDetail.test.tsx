@@ -168,11 +168,21 @@ describe('ActorDetail', () => {
 
   it('classic state unchanged', async () => {
     serve()
+    server.use(
+      http.get('/api/state/record', () =>
+        HttpResponse.json({
+          key: 'a||T||x1||count', appId: 'a', logicalKey: 'T||x1||count', kind: 'actor',
+          value: '{"classic":true}', encoding: 'text', size: 16, truncated: false,
+        }),
+      ),
+    )
     renderAt()
     const row = (await screen.findByText('count')).closest('tr') as HTMLElement
     expect(within(row).queryByText('Actors.Next')).not.toBeInTheDocument()
     await userEvent.click(row)
-    await screen.findByRole('button', { name: 'Copy Value' }).catch(() => undefined)
+    await screen.findByText('{"classic":true}')
+    await screen.findByRole('button', { name: 'Copy Value' })
+    expect(screen.queryByText('Actors.Next')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Raw' })).not.toBeInTheDocument()
   })
 
