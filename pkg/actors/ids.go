@@ -2,7 +2,6 @@ package actors
 
 import (
 	"sort"
-	"strings"
 
 	"github.com/diagridio/dev-dashboard/pkg/state"
 )
@@ -16,22 +15,12 @@ type ActorID struct {
 	Sources   []string `json:"sources"`
 }
 
-// splitActorKey splits a logical key "type||id||key". The key part may itself
-// contain "||", so only the first two separators count.
-func splitActorKey(logical string) (typ, id string, ok bool) {
-	parts := strings.SplitN(logical, "||", 3)
-	if len(parts) != 3 {
-		return "", "", false
-	}
-	return parts[0], parts[1], true
-}
-
 // IDsFromState returns actor id -> state key count for actorType. The type
 // must match exactly.
 func IDsFromState(items []state.Item, actorType string) map[string]int {
 	out := map[string]int{}
 	for _, it := range items {
-		if typ, id, ok := splitActorKey(it.LogicalKey); ok && typ == actorType && id != "" {
+		if typ, id, _, _, ok := parseActorKey(it.LogicalKey); ok && typ == actorType && id != "" {
 			out[id]++
 		}
 	}
@@ -42,7 +31,7 @@ func IDsFromState(items []state.Item, actorType string) map[string]int {
 func StateKeysFor(items []state.Item, actorType, actorID string) []state.Item {
 	out := []state.Item{}
 	for _, it := range items {
-		if typ, id, ok := splitActorKey(it.LogicalKey); ok && typ == actorType && id == actorID {
+		if typ, id, _, _, ok := parseActorKey(it.LogicalKey); ok && typ == actorType && id == actorID {
 			out = append(out, it)
 		}
 	}
