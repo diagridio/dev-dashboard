@@ -56,15 +56,24 @@ public class DemoControllerTests
     [Fact]
     public async Task SeedRacingReset_DoesNotMarkSeeded()
     {
-        var gate = new TaskCompletionSource();
-        var port = new FakePort { LockHook = _ => gate.Task };
+        // The startup seed's three locks wait on seedGate, the reset's on resetGate, so the
+        // reset can't finish before the assertion below runs.
+        var seedGate = new TaskCompletionSource();
+        var resetGate = new TaskCompletionSource();
+        var locks = 0;
+        var port = new FakePort
+        {
+            LockHook = _ => Interlocked.Increment(ref locks) <= 3 ? seedGate.Task : resetGate.Task,
+        };
         var demo = Make(port);
         var seeding = demo.SeedOnceAsync(CancellationToken.None);
         var reset = demo.StartReset();
         Assert.NotNull(reset);
-        gate.SetResult();
+        seedGate.SetResult();
         await seeding;
+        await Task.Delay(50); // give the reset every chance to run; it is held on resetGate
         Assert.False(demo.Status().Seeded); // the startup seed must not claim seeded while the reset runs
+        resetGate.SetResult();
         await reset!;
         Assert.True(demo.Status().Seeded);
     }
