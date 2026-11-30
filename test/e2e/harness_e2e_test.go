@@ -123,6 +123,84 @@ func TestActorAssertDaprRun(t *testing.T) {
 	assertActors(t, base, withTimerCheck(t, base, want))
 }
 
+// TestActorsNextDaprRun runs actorsnextapp (a .NET Dapr.Actors.Next app)
+// under a plain `dapr run` with a gRPC app channel, boots the dashboard in
+// dapr-run mode and checks that the actor pages read Actors.Next keys and
+// state envelopes. Actors.Next needs Dapr 1.19+; like the data-reference
+// scenario, the test reads the runtime line from DAPR_RUNTIME_VERSION.
+func TestActorsNextDaprRun(t *testing.T) {
+	if !daprRuntimeAtLeast(t, 1, 19) {
+		t.Skip("Actors.Next needs Dapr 1.19+ (set DAPR_RUNTIME_VERSION)")
+	}
+	requireDaprInit(t)
+	if _, err := exec.LookPath("dotnet"); err != nil {
+		t.Skip("dotnet not on PATH; skipping Actors.Next e2e")
+	}
+
+	const appID, seedCount = "actorsnext", "7"
+	httpPort, channelPort, daprHTTPPort := freePort(t), freePort(t), freePort(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Second)
+	defer cancel()
+
+	cmd := exec.CommandContext(ctx, "dapr", "run",
+		"--app-id", appID,
+		"--app-protocol", "grpc",
+		"--app-port", fmt.Sprint(channelPort),
+		"--dapr-http-port", fmt.Sprint(daprHTTPPort),
+		"--dapr-grpc-port", fmt.Sprint(freePort(t)),
+		"--metrics-port", fmt.Sprint(freePort(t)),
+		"--", "dotnet", "run")
+	cmd.Dir = "actorsnextapp" // relative to this test package (test/e2e)
+	cmd.Env = append(os.Environ(),
+		"SEED_COUNT="+seedCount,
+		fmt.Sprintf("Kestrel__Endpoints__Http__Url=http://localhost:%d", httpPort),
+		fmt.Sprintf("Kestrel__Endpoints__DaprAppChannel__Url=http://localhost:%d", channelPort),
+	)
+	cmd.Stderr = os.Stderr
+	out := &lineLogger{t: t, mark: "ACTORS_NEXT_SEEDED", seen: make(chan struct{})}
+	cmd.Stdout = out
+	// SIGINT makes `dapr run` stop daprd and the app too. WaitDelay bounds
+	// Wait if a child keeps stdout open after that.
+	cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
+	cmd.WaitDelay = 10 * time.Second
+	require.NoError(t, cmd.Start())
+	exited := make(chan struct{})
+	var waitErr error
+	go func() {
+		waitErr = cmd.Wait()
+		close(exited)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-exited
+	})
+
+	select {
+	case <-out.seen:
+	case <-exited:
+		t.Fatalf("dapr run exited before actorsnextapp seeded: %v", waitErr)
+	case <-ctx.Done():
+		t.Fatal("actorsnextapp did not seed within timeout")
+	}
+	// Reminders live in the scheduler by actor type, not app ID, so delete
+	// "Tick" while daprd still runs; otherwise it fires an hour later on any
+	// app that hosts "Counter" (actorapp does too). Cleanups run last-in
+	// first-out, so this runs before dapr run is stopped.
+	t.Cleanup(func() {
+		req, err := http.NewRequest(http.MethodDelete,
+			fmt.Sprintf("http://127.0.0.1:%d/v1.0/actors/Counter/a/reminders/Tick", daprHTTPPort), nil)
+		if err != nil {
+			return
+		}
+		if res, err := http.DefaultClient.Do(req); err == nil {
+			_ = res.Body.Close()
+		}
+	})
+
+	base := bootDashboard(t, "dapr-run", nil)
+	assertActorsNext(t, base, appID, seedCount)
+}
+
 // appRuntimeVersion waits for the dashboard to list appID with the runtime
 // version its sidecar reports, and returns it.
 func appRuntimeVersion(t *testing.T, base, appID string) string {

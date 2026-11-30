@@ -83,7 +83,8 @@ jobs:
           dotnet-version: 10.0.x
 
       # aspire needs `dapr init` for its sidecars, and TestActorAssertDaprRun
-      # (run in that job) for `dapr run`. testcontainers needs it for the
+      # and TestActorsNextDaprRun (run in that job, the latter on 1.19+ only)
+      # for `dapr run`. testcontainers needs it for the
       # dapr init Redis on localhost:6379 and its ~/.dapr/components
       # statestore, the same-named store the actor check must not read from.
       - name: Install Dapr CLI
@@ -114,7 +115,7 @@ jobs:
           case "$MODE" in
             compose)        run='TestComposeDiscovery|TestComposeContainerPosture' ;;
             testcontainers) run=TestTestcontainersDiscovery ;;
-            aspire)         run='TestAspireDiscovery|TestActorAssertDaprRun' ;;
+            aspire)         run='TestAspireDiscovery|TestActorAssertDaprRun|TestActorsNextDaprRun' ;;
           esac
           # -count=1: the compose container test and the aspire
           # integration-container variant build the dashboard image from the
