@@ -37,8 +37,8 @@ func EscapeDataString(s string) string {
 }
 
 // splitNextKey parses "actors-next:<type>:<id>:<name>". It requires exactly
-// three non-empty-type/id parts, each valid percent-encoding, and returns the
-// decoded parts.
+// three parts after the prefix, with non-empty type and id (the name may be
+// empty), each valid percent-encoding, and returns the decoded parts.
 func splitNextKey(logical string) (typ, id, name string, ok bool) {
 	rest, found := strings.CutPrefix(logical, NextKeyPrefix)
 	if !found {
