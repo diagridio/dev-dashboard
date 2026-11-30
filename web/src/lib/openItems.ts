@@ -21,16 +21,15 @@ export interface OpenItem {
 }
 
 interface RetryNames {
-  byTaskExecutionId: Map<string, string>
-  byInstanceId: Map<string, string>
+  byTaskExecutionId: Map<string, string | undefined>
+  byInstanceId: Map<string, string | undefined>
 }
 
 /** Names of retried activities and child workflows, built once per history. The first match wins. */
 function retryNames(ascending: WorkflowHistoryEvent[]): RetryNames {
-  const byTaskExecutionId = new Map<string, string>()
-  const byInstanceId = new Map<string, string>()
+  const byTaskExecutionId = new Map<string, string | undefined>()
+  const byInstanceId = new Map<string, string | undefined>()
   for (const e of ascending) {
-    if (!e.name) continue
     if (e.type === 'TaskScheduled' && e.taskExecutionId && !byTaskExecutionId.has(e.taskExecutionId)) {
       byTaskExecutionId.set(e.taskExecutionId, e.name)
     } else if (e.type === 'SubOrchestrationCreated' && e.instanceId && !byInstanceId.has(e.instanceId)) {

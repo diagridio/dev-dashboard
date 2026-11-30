@@ -170,6 +170,15 @@ describe('buildTimerLabels', () => {
     expect(labels.get(2)).toBe('retry')
   })
 
+  it('names a retry after the first activity with its taskExecutionId, even when that one has no name', () => {
+    const asc = [
+      ev('TaskScheduled', 0, 0, { taskExecutionId: 'te-1' }),
+      ev('TaskScheduled', 1, 10, { name: 'Late', taskExecutionId: 'te-1' }),
+      ev('TimerCreated', 2, 20, { timerOrigin: { kind: 'activityRetry', taskExecutionId: 'te-1' }, fireAt: iso(1000) }),
+    ]
+    expect(buildTimerLabels(asc).get(2)).toBe('retry')
+  })
+
   it('labels a plain timer with its fire time', () => {
     const e = ev('TimerCreated', 1, 0, { fireAt: iso(5000) })
     expect(buildTimerLabels([e]).get(0)).toBe(`fires at ${formatDateTime(iso(5000))}`)
