@@ -107,7 +107,7 @@ function RecordPanel({
           {data.encoding}
           {decoded ? ' · decoded, unprintable bytes shown as ·' : ''}
           {data.contentType ? ` · ${data.contentType}` : ''}
-          {data.truncated ? ' · truncated at 1 MB' : ''}
+          {data.truncated && !data.format ? ' · truncated at 1 MB' : ''}
         </div>
       </div>
     </div>

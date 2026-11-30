@@ -536,6 +536,27 @@ describe('State page row expansion', () => {
     expect(copyText).toHaveBeenCalledWith(ENV)
   })
 
+  it('shows the truncation note once for a truncated Actors.Next record', async () => {
+    stubApi()
+    server.use(
+      http.get('/api/state/record', () =>
+        HttpResponse.json({
+          ...RECORD,
+          value: '{"count":5}',
+          format: 'actors-next-envelope',
+          raw: '{"magic": 209, "payload": {"count": 5}}',
+          truncated: true,
+          size: 5_000_000,
+        }),
+      ),
+    )
+    renderAt()
+    await userEvent.click(await screen.findByText('order-42'))
+    const panel = await screen.findByTestId('record-panel')
+    await within(panel).findByText('Actors.Next')
+    expect(within(panel).getAllByText(/truncated at 1 MB/)).toHaveLength(1)
+  })
+
   it('copies the full value through the shared clipboard helper and toasts', async () => {
     stubApi()
     server.use(http.get('/api/state/record', () => HttpResponse.json(RECORD)))
