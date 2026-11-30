@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { buildPairIndex } from './pairing'
-import { openItems, timerLabel } from './openItems'
+import { openItems, buildTimerLabels } from './openItems'
 import { formatDateTime } from './wallclock'
 import type { WorkflowHistoryEvent } from '../types/workflow'
 
@@ -111,7 +111,7 @@ describe('openItems', () => {
   })
 })
 
-describe('timerLabel', () => {
+describe('buildTimerLabels', () => {
   const waitTimer = (extra: Partial<WorkflowHistoryEvent>) =>
     ev('TimerCreated', 1, 0, {
       timerOrigin: { kind: 'externalEvent', eventName: 'approve' },
@@ -120,7 +120,7 @@ describe('timerLabel', () => {
 
   it('labels an external event with a timeout', () => {
     const e = waitTimer({ fireAt: iso(600000) })
-    expect(timerLabel(e, [e])).toBe('wait for event approve · timeout 10m 00s')
+    expect(buildTimerLabels([e]).get(0)).toBe('wait for event approve · timeout 10m 00s')
   })
 
   it('measures the timeout from the turn\'s OrchestratorStarted, not the TimerCreated stamp', () => {
@@ -129,7 +129,7 @@ describe('timerLabel', () => {
       timerOrigin: { kind: 'externalEvent', eventName: 'approve' },
       fireAt: iso(600000),
     })
-    expect(timerLabel(e, [started, e])).toBe('wait for event approve · timeout 10m 00s')
+    expect(buildTimerLabels([started, e]).get(1)).toBe('wait for event approve · timeout 10m 00s')
   })
 
   it('uses the nearest earlier OrchestratorStarted when there are several turns', () => {
@@ -141,12 +141,18 @@ describe('timerLabel', () => {
         fireAt: iso(5000 + 30000),
       }),
     ]
-    expect(timerLabel(asc[2], asc)).toBe('wait for event approve · timeout 30s')
+    expect(buildTimerLabels(asc).get(2)).toBe('wait for event approve · timeout 30s')
+  })
+
+  it('falls back to the timer\'s own timestamp when no OrchestratorStarted precedes it', () => {
+    const e = waitTimer({ fireAt: iso(600000) })
+    const later = ev('OrchestratorStarted', -1, 1000)
+    expect(buildTimerLabels([e, later]).get(0)).toBe('wait for event approve · timeout 10m 00s')
   })
 
   it('labels an external event without a timeout', () => {
     const e = waitTimer({})
-    expect(timerLabel(e, [e])).toBe('wait for event approve · no timeout')
+    expect(buildTimerLabels([e]).get(0)).toBe('wait for event approve · no timeout')
   })
 
   it('labels an activity retry, with and without a match', () => {
@@ -159,18 +165,48 @@ describe('timerLabel', () => {
       timerOrigin: { kind: 'activityRetry', taskExecutionId: 'zz' },
       fireAt: iso(1000),
     })
-    const asc = [sched, hit, miss]
-    expect(timerLabel(hit, asc)).toBe('retry ChargeCard')
-    expect(timerLabel(miss, asc)).toBe('retry')
+    const labels = buildTimerLabels([sched, hit, miss])
+    expect(labels.get(1)).toBe('retry ChargeCard')
+    expect(labels.get(2)).toBe('retry')
   })
 
   it('labels a plain timer with its fire time', () => {
     const e = ev('TimerCreated', 1, 0, { fireAt: iso(5000) })
-    expect(timerLabel(e, [e])).toBe(`fires at ${formatDateTime(iso(5000))}`)
+    expect(buildTimerLabels([e]).get(0)).toBe(`fires at ${formatDateTime(iso(5000))}`)
   })
 
-  it('returns null for non-timer events', () => {
+  it('has no entry for non-timer events', () => {
     const e = ev('TaskScheduled', 1, 0, { name: 'A' })
-    expect(timerLabel(e, [e])).toBeNull()
+    expect(buildTimerLabels([e]).has(0)).toBe(false)
+  })
+
+  it('labels every timer in a multi-turn history with retries', () => {
+    const asc = [
+      ev('OrchestratorStarted', -1, 0),
+      ev('TaskScheduled', 0, 10, { name: 'ChargeCard', taskExecutionId: 'te-1' }),
+      ev('TaskScheduled', 1, 20, { name: 'Ship', taskExecutionId: 'te-2' }),
+      ev('OrchestratorStarted', -1, 5000),
+      ev('TimerCreated', 2, 5250, {
+        timerOrigin: { kind: 'externalEvent', eventName: 'approve' },
+        fireAt: iso(5000 + 30000),
+      }),
+      ev('TimerCreated', 3, 5260, {
+        timerOrigin: { kind: 'activityRetry', taskExecutionId: 'te-1' },
+        fireAt: iso(9000),
+      }),
+      ev('TimerCreated', 4, 5270, {
+        timerOrigin: { kind: 'activityRetry', taskExecutionId: 'te-2' },
+        fireAt: iso(9000),
+      }),
+      ev('TimerCreated', 5, 5280, { fireAt: iso(60000) }),
+    ]
+    expect(buildTimerLabels(asc)).toEqual(
+      new Map([
+        [4, 'wait for event approve · timeout 30s'],
+        [5, 'retry ChargeCard'],
+        [6, 'retry Ship'],
+        [7, `fires at ${formatDateTime(iso(60000))}`],
+      ]),
+    )
   })
 })
