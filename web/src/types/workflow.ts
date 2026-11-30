@@ -16,6 +16,16 @@ export interface WorkflowFailureDetails {
   stackTrace?: string
 }
 
+export type TimerOriginKind = 'createTimer' | 'externalEvent' | 'activityRetry' | 'childWorkflowRetry'
+
+// Why the SDK created a timer; set on TimerCreated when the SDK recorded it.
+export interface TimerOrigin {
+  kind: TimerOriginKind
+  eventName?: string // externalEvent: the event the wait is for
+  taskExecutionId?: string // activityRetry: the retried activity's taskExecutionId
+  instanceId?: string // childWorkflowRetry: the retried child workflow's instance id
+}
+
 export interface WorkflowHistoryEvent {
   sequenceId: number
   timestamp: string
@@ -26,6 +36,9 @@ export interface WorkflowHistoryEvent {
   input?: string
   output?: string
   failureDetails?: WorkflowFailureDetails
+  fireAt?: string // TimerCreated: RFC 3339 fire time; absent when the wait has no timeout
+  timerOrigin?: TimerOrigin // TimerCreated
+  taskExecutionId?: string // TaskScheduled
 }
 
 export interface WorkflowExecution extends WorkflowSummary {
@@ -40,6 +53,17 @@ export interface WorkflowExecution extends WorkflowSummary {
 export interface WorkflowListResult {
   items: WorkflowSummary[]
   nextToken?: string
+  // Set when the selected store could not be opened and the items were read
+  // from the apps' sidecars instead; holds the reason the store was skipped.
+  storeError?: string
+  // Apps whose sidecar could not list workflows while no store answered for
+  // them, so an empty or short list is not mistaken for "no workflows".
+  sidecarErrors?: WorkflowSidecarError[]
+}
+
+export interface WorkflowSidecarError {
+  appId: string
+  error: string
 }
 
 export interface WorkflowStats {
@@ -59,4 +83,7 @@ export interface StateStore {
   // Names an unresolved secret reference that will make this store fail to
   // connect. Absent/empty when there is none.
   secretIssue?: string
+  // True for a store type the dashboard cannot open directly (e.g.
+  // state.sqlserver); its workflows can only be read via the sidecars.
+  unsupported?: boolean
 }

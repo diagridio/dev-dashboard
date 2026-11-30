@@ -514,7 +514,7 @@ The **Workflows** page lists workflow runs across all apps, with status filters 
   <img alt="Dev Dashboard - Workflows" src="docs/images/workflow-overview-light.png">
 </picture>
 
-A workflow run shows its live event history, input, output and custom status. When a run fails, a banner at the top shows the error, and the event that failed shows its error details inline.
+A workflow run shows its live event history, input, output and custom status. When a run fails, a banner at the top shows the error, and the event that failed shows its error details inline. While a run is Running or Suspended, the **Waiting on** field lists what it is waiting for: open activities, child workflows, timers, external-event waits and retry delays. Some SDKs don't record an external-event wait that has no timeout (SDKs older than Dapr 1.18, the JS SDK, and .NET's `WaitForExternalEventAsync` without a timeout), so such a wait doesn't show there.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/workflow-detail-dark.png">

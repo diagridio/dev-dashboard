@@ -3,7 +3,9 @@
 package workflow
 
 import (
+	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/dapr/durabletask-go/api/protos"
 	"github.com/stretchr/testify/require"
@@ -268,4 +270,124 @@ func TestHistoryLength(t *testing.T) {
 			}
 		})
 	}
+}
+
+func timerHistory(base time.Time, ev *protos.TimerCreatedEvent) []*protos.HistoryEvent {
+	ts := timestamppb.New(base)
+	return []*protos.HistoryEvent{
+		{EventId: -1, Timestamp: ts, EventType: &protos.HistoryEvent_WorkflowStarted{WorkflowStarted: &protos.WorkflowStartedEvent{}}},
+		{EventId: 0, Timestamp: ts, EventType: &protos.HistoryEvent_ExecutionStarted{ExecutionStarted: &protos.ExecutionStartedEvent{Name: "Wf"}}},
+		{EventId: 1, Timestamp: ts, EventType: &protos.HistoryEvent_TimerCreated{TimerCreated: ev}},
+	}
+}
+
+func TestDecodeTimerCreatedOrigins(t *testing.T) {
+	base := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
+	fireAt := base.Add(10 * time.Minute)
+	approve := "approve"
+
+	tests := []struct {
+		name       string
+		event      *protos.TimerCreatedEvent
+		wantName   string
+		wantOrigin *TimerOrigin
+	}{
+		{
+			name: "externalEvent",
+			event: &protos.TimerCreatedEvent{
+				FireAt: timestamppb.New(fireAt),
+				Name:   &approve,
+				Origin: &protos.TimerCreatedEvent_ExternalEvent{ExternalEvent: &protos.TimerOriginExternalEvent{Name: "approve"}},
+			},
+			wantName:   "approve",
+			wantOrigin: &TimerOrigin{Kind: "externalEvent", EventName: "approve"},
+		},
+		{
+			name: "activityRetry",
+			event: &protos.TimerCreatedEvent{
+				FireAt: timestamppb.New(fireAt),
+				Origin: &protos.TimerCreatedEvent_ActivityRetry{ActivityRetry: &protos.TimerOriginActivityRetry{TaskExecutionId: "te-1"}},
+			},
+			wantOrigin: &TimerOrigin{Kind: "activityRetry", TaskExecutionID: "te-1"},
+		},
+		{
+			name: "childWorkflowRetry",
+			event: &protos.TimerCreatedEvent{
+				FireAt: timestamppb.New(fireAt),
+				Origin: &protos.TimerCreatedEvent_ChildWorkflowRetry{ChildWorkflowRetry: &protos.TimerOriginChildWorkflowRetry{InstanceId: "child-1"}},
+			},
+			wantOrigin: &TimerOrigin{Kind: "childWorkflowRetry", InstanceID: "child-1"},
+		},
+		{
+			name: "createTimer",
+			event: &protos.TimerCreatedEvent{
+				FireAt: timestamppb.New(fireAt),
+				Origin: &protos.TimerCreatedEvent_CreateTimer{CreateTimer: &protos.TimerOriginCreateTimer{}},
+			},
+			wantOrigin: &TimerOrigin{Kind: "createTimer"},
+		},
+		{
+			name:       "no origin",
+			event:      &protos.TimerCreatedEvent{FireAt: timestamppb.New(fireAt)},
+			wantOrigin: nil,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ex := DecodeExecution("app", "inst", timerHistory(base, tt.event), "")
+			ev := ex.History[2]
+			require.Equal(t, "TimerCreated", ev.Type)
+			require.Equal(t, tt.wantName, ev.Name)
+			require.Equal(t, tt.wantOrigin, ev.TimerOrigin)
+			require.NotNil(t, ev.FireAt)
+			require.True(t, fireAt.Equal(*ev.FireAt))
+		})
+	}
+}
+
+func TestDecodeTimerCreatedSentinelHasNoFireAt(t *testing.T) {
+	base := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
+	ev := &protos.TimerCreatedEvent{
+		FireAt: &timestamppb.Timestamp{Seconds: 253402300799, Nanos: 999999999},
+		Origin: &protos.TimerCreatedEvent_ExternalEvent{ExternalEvent: &protos.TimerOriginExternalEvent{Name: "approve"}},
+	}
+	ex := DecodeExecution("app", "inst", timerHistory(base, ev), "")
+	require.Nil(t, ex.History[2].FireAt)
+	require.NotNil(t, ex.History[2].TimerOrigin)
+	require.Equal(t, "externalEvent", ex.History[2].TimerOrigin.Kind)
+}
+
+func TestDecodeTimerCreatedNearSentinelKeepsFireAt(t *testing.T) {
+	base := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
+	ev := &protos.TimerCreatedEvent{
+		FireAt: &timestamppb.Timestamp{Seconds: 253402300799, Nanos: 999999998},
+		Origin: &protos.TimerCreatedEvent_ExternalEvent{ExternalEvent: &protos.TimerOriginExternalEvent{Name: "approve"}},
+	}
+	ex := DecodeExecution("app", "inst", timerHistory(base, ev), "")
+	require.NotNil(t, ex.History[2].FireAt, "only the exact sentinel means no timeout")
+}
+
+func TestHistoryEventJSONOmitsSentinelFireAt(t *testing.T) {
+	base := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
+	ev := &protos.TimerCreatedEvent{
+		Name:   proto.String("approve"),
+		FireAt: &timestamppb.Timestamp{Seconds: 253402300799, Nanos: 999999999},
+		Origin: &protos.TimerCreatedEvent_ExternalEvent{ExternalEvent: &protos.TimerOriginExternalEvent{Name: "approve"}},
+	}
+	ex := DecodeExecution("app", "inst", timerHistory(base, ev), "")
+	b, err := json.Marshal(ex.History[2])
+	require.NoError(t, err)
+	require.NotContains(t, string(b), `"fireAt"`)
+	require.Contains(t, string(b), `"timerOrigin":{"kind":"externalEvent","eventName":"approve"}`)
+}
+
+func TestDecodeTaskScheduledTaskExecutionID(t *testing.T) {
+	now := timestamppb.Now()
+	history := []*protos.HistoryEvent{
+		{EventId: -1, Timestamp: now, EventType: &protos.HistoryEvent_WorkflowStarted{WorkflowStarted: &protos.WorkflowStartedEvent{}}},
+		{EventId: 0, Timestamp: now, EventType: &protos.HistoryEvent_ExecutionStarted{ExecutionStarted: &protos.ExecutionStartedEvent{Name: "Wf"}}},
+		{EventId: 1, Timestamp: now, EventType: &protos.HistoryEvent_TaskScheduled{TaskScheduled: &protos.TaskScheduledEvent{Name: "Charge", TaskExecutionId: "te-1"}}},
+	}
+	ex := DecodeExecution("app", "inst", history, "")
+	require.Equal(t, "te-1", ex.History[2].TaskExecutionID)
 }

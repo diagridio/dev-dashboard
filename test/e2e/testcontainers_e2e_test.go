@@ -145,6 +145,9 @@ func TestTestcontainersDiscovery(t *testing.T) {
 		body, status := getJSON(t, base, "/api/workflows/")
 		return status == 200 && strings.Contains(body, "e2e-order-1")
 	})
+	// The approval workflow's indefinite external-event wait, read over the
+	// sidecar's gRPC API.
+	requireApprovalWait(t, base, "wfapp", 90*time.Second)
 
 	// Actors: the store, sidecar and app addresses resolve to the session's
 	// published ports, and the state is the session Redis's seeded value.
