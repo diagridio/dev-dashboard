@@ -99,7 +99,8 @@ With the demo running:
 make demo-reset
 ```
 
-This asks each app to delete its demo data and seed it again, then waits (up to 120 s) until
+This asks each app to delete its demo data and seed it again (`transporter` overwrites its
+state, reminders and timer instead of deleting them first), then waits (up to 120 s) until
 all four report seeded. It exits non-zero and names the app if one doesn't finish in time.
 It only touches the demo's own workflow instances, actors and state keys.
 
