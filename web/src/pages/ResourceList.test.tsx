@@ -51,12 +51,11 @@ function renderComponents(entry = '/components') {
   })
   const router = createMemoryRouter(makeRoutes('component'), {
     initialEntries: [entry],
-    future: { v7_relativeSplatPath: true },
   })
   const renderResult = render(
     <QueryProvider client={client}>
       <RefreshProvider>
-        <RouterProvider router={router} future={{ v7_startTransition: true }} />
+        <RouterProvider router={router} />
       </RefreshProvider>
     </QueryProvider>,
   )
@@ -69,12 +68,11 @@ function renderConfigurations(entry = '/configurations') {
   })
   const router = createMemoryRouter(makeRoutes('configuration'), {
     initialEntries: [entry],
-    future: { v7_relativeSplatPath: true },
   })
   return render(
     <QueryProvider client={client}>
       <RefreshProvider>
-        <RouterProvider router={router} future={{ v7_startTransition: true }} />
+        <RouterProvider router={router} />
       </RefreshProvider>
     </QueryProvider>,
   )

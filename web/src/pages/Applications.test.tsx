@@ -25,12 +25,12 @@ function renderAt() {
       { path: '/', element: <Applications /> },
       { path: '/apps/:appId', element: <div>detail</div> },
     ],
-    { initialEntries: ['/'], future: { v7_relativeSplatPath: true } },
+    { initialEntries: ['/'] },
   )
   return render(
     <QueryProvider client={client}>
       <RefreshProvider>
-        <RouterProvider router={router} future={{ v7_startTransition: true }} />
+        <RouterProvider router={router} />
       </RefreshProvider>
     </QueryProvider>,
   )

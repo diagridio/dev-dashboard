@@ -56,13 +56,12 @@ function renderBombed() {
   const client = makeQueryClient()
   const router = createMemoryRouter(routes.map(withBombAtIndex), {
     initialEntries: ['/'],
-    future: { v7_relativeSplatPath: true },
   })
   return render(
     <QueryProvider client={client}>
       <RefreshProvider>
         <ConnectionContext value={{ online: true }}>
-          <RouterProvider router={router} future={{ v7_startTransition: true }} />
+          <RouterProvider router={router} />
         </ConnectionContext>
       </RefreshProvider>
     </QueryProvider>,

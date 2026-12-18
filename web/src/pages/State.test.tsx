@@ -77,12 +77,12 @@ function renderAt(entry = '/state') {
       { path: '/state', element: <State /> },
       { path: '/components/:name', element: <div>component page</div> },
     ],
-    { initialEntries: [entry], future: { v7_relativeSplatPath: true } },
+    { initialEntries: [entry] },
   )
   return render(
     <QueryProvider client={client}>
       <RefreshProvider>
-        <RouterProvider router={router} future={{ v7_startTransition: true }} />
+        <RouterProvider router={router} />
       </RefreshProvider>
     </QueryProvider>,
   )

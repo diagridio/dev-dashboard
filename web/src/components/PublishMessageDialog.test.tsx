@@ -16,11 +16,11 @@ function renderDialog() {
     [{ path: '/', element: (
       <PublishMessageDialog open onClose={onClose} instanceKey="order" appId="order" pubsubName="pubsub" topic="orders" />
     ) }, { path: '/logs', element: <div>logs page</div> }],
-    { initialEntries: ['/'], future: { v7_relativeSplatPath: true } },
+    { initialEntries: ['/'] },
   )
   render(
     <QueryProvider client={client}>
-      <RouterProvider router={router} future={{ v7_startTransition: true }} />
+      <RouterProvider router={router} />
     </QueryProvider>,
   )
   return { onClose }
@@ -51,11 +51,11 @@ function renderDialogWithToggle() {
 
   const router = createMemoryRouter(
     [{ path: '/', element: <DialogWrapper /> }, { path: '/logs', element: <div>logs page</div> }],
-    { initialEntries: ['/'], future: { v7_relativeSplatPath: true } },
+    { initialEntries: ['/'] },
   )
   render(
     <QueryProvider client={client}>
-      <RouterProvider router={router} future={{ v7_startTransition: true }} />
+      <RouterProvider router={router} />
     </QueryProvider>,
   )
   return { onClose, toggleOpen }

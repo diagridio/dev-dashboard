@@ -20,12 +20,12 @@ function renderAt(entry = '/actors/a/T/x1') {
       { path: '/actors/:appId/:actorType/:actorId', element: <ActorDetail /> },
       { path: '/state', element: <div>state page</div> },
     ],
-    { initialEntries: [entry], future: { v7_relativeSplatPath: true } },
+    { initialEntries: [entry] },
   )
   render(
     <QueryProvider client={client}>
       <RefreshProvider>
-        <RouterProvider router={router} future={{ v7_startTransition: true }} />
+        <RouterProvider router={router} />
       </RefreshProvider>
     </QueryProvider>,
   )

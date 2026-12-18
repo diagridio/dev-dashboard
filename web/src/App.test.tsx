@@ -48,12 +48,12 @@ beforeEach(() => {
 // Test App shell via the real route tree so nested-route hooks like useMatches work.
 function renderApp(path = '/') {
   const client = makeQueryClient()
-  const router = createMemoryRouter(routes, { initialEntries: [path], future: { v7_relativeSplatPath: true } })
+  const router = createMemoryRouter(routes, { initialEntries: [path] })
   const result = render(
     <QueryProvider client={client}>
       <RefreshProvider>
         <ConnectionContext value={{ online: true }}>
-          <RouterProvider router={router} future={{ v7_startTransition: true }} />
+          <RouterProvider router={router} />
         </ConnectionContext>
       </RefreshProvider>
     </QueryProvider>,
@@ -210,12 +210,12 @@ describe('Placeholder', () => {
 describe('route switching', () => {
   it('renders Workflows page at /workflows', () => {
     const client = makeQueryClient()
-    const router = createMemoryRouter(routes, { initialEntries: ['/workflows'], future: { v7_relativeSplatPath: true } })
+    const router = createMemoryRouter(routes, { initialEntries: ['/workflows'] })
     render(
       <QueryProvider client={client}>
         <RefreshProvider>
           <ConnectionContext value={{ online: true }}>
-            <RouterProvider router={router} future={{ v7_startTransition: true }} />
+            <RouterProvider router={router} />
           </ConnectionContext>
         </RefreshProvider>
       </QueryProvider>,
@@ -233,12 +233,12 @@ describe('RUM tracking', () => {
 
   it('tracks the matching view label when mounted on a different route', () => {
     const client = makeQueryClient()
-    const router = createMemoryRouter(routes, { initialEntries: ['/workflows'], future: { v7_relativeSplatPath: true } })
+    const router = createMemoryRouter(routes, { initialEntries: ['/workflows'] })
     render(
       <QueryProvider client={client}>
         <RefreshProvider>
           <ConnectionContext value={{ online: true }}>
-            <RouterProvider router={router} future={{ v7_startTransition: true }} />
+            <RouterProvider router={router} />
           </ConnectionContext>
         </RefreshProvider>
       </QueryProvider>,
@@ -261,13 +261,13 @@ describe('App CLI drawer wiring', () => {
           ],
         },
       ],
-      { initialEntries: [path], future: { v7_relativeSplatPath: true } },
+      { initialEntries: [path] },
     )
     return render(
       <QueryProvider client={client}>
         <RefreshProvider>
           <ConnectionContext value={{ online: true }}>
-            <RouterProvider router={router} future={{ v7_startTransition: true }} />
+            <RouterProvider router={router} />
           </ConnectionContext>
         </RefreshProvider>
       </QueryProvider>,

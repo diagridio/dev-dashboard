@@ -49,12 +49,12 @@ afterEach(() => {
 })
 
 function renderAt(path: string) {
-  const router = createMemoryRouter(routes, { initialEntries: [path], future: { v7_relativeSplatPath: true } })
+  const router = createMemoryRouter(routes, { initialEntries: [path] })
   return render(
     <QueryProvider client={makeQueryClient()}>
       <RefreshProvider>
         <ConnectionContext value={{ online: true }}>
-          <RouterProvider router={router} future={{ v7_startTransition: true }} />
+          <RouterProvider router={router} />
         </ConnectionContext>
       </RefreshProvider>
     </QueryProvider>,

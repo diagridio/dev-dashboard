@@ -21,12 +21,12 @@ function renderDetail(appId = 'order') {
       { path: '/apps/:appId', element: <AppDetail /> },
       { path: '/components/:name', element: <div>Component detail</div> },
     ],
-    { initialEntries: [`/apps/${appId}`], future: { v7_relativeSplatPath: true } },
+    { initialEntries: [`/apps/${appId}`] },
   )
   return render(
     <QueryProvider client={client}>
       <RefreshProvider>
-        <RouterProvider router={router} future={{ v7_startTransition: true }} />
+        <RouterProvider router={router} />
       </RefreshProvider>
     </QueryProvider>,
   )

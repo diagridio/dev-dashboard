@@ -115,12 +115,12 @@ function renderAt(initialEntry = '/logs?app=order&source=daprd') {
   const client = makeQueryClient()
   const router = createMemoryRouter(
     [{ path: '/logs', element: <Logs /> }],
-    { initialEntries: [initialEntry], future: { v7_relativeSplatPath: true } },
+    { initialEntries: [initialEntry] },
   )
   return render(
     <QueryProvider client={client}>
       <RefreshProvider>
-        <RouterProvider router={router} future={{ v7_startTransition: true }} />
+        <RouterProvider router={router} />
       </RefreshProvider>
     </QueryProvider>,
   )
