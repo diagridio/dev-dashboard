@@ -6,9 +6,9 @@ import { ResiliencyBuilder } from './ResiliencyBuilder'
 function renderBuilder() {
   const router = createMemoryRouter(
     [{ path: '/resiliency/new', element: <ResiliencyBuilder /> }, { path: '/resiliency', element: <div>resiliency list</div> }],
-    { initialEntries: ['/resiliency/new'], future: { v7_relativeSplatPath: true } },
+    { initialEntries: ['/resiliency/new'] },
   )
-  return render(<RouterProvider router={router} future={{ v7_startTransition: true }} />)
+  return render(<RouterProvider router={router} />)
 }
 
 describe('ResiliencyBuilder', () => {

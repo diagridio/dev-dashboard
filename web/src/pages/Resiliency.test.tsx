@@ -47,12 +47,12 @@ function renderPage(entry = '/resiliency') {
       { path: '/resiliency/new', element: <div data-testid="builder">builder</div> },
       { path: '/resiliency/:name', element: <Resiliency /> },
     ],
-    { initialEntries: [entry], future: { v7_relativeSplatPath: true } },
+    { initialEntries: [entry] },
   )
   render(
     <QueryProvider client={client}>
       <RefreshProvider>
-        <RouterProvider router={router} future={{ v7_startTransition: true }} />
+        <RouterProvider router={router} />
       </RefreshProvider>
     </QueryProvider>,
   )

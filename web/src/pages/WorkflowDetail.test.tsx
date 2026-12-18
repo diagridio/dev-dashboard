@@ -17,9 +17,9 @@ function renderDetail(client?: QueryClient, entry = '/workflows/order/abc', with
   const qc = client ?? makeQueryClient()
   const router = createMemoryRouter(
     [{ path: '/workflows/:appId/:instanceId', element: <WorkflowDetail /> }],
-    { initialEntries: [entry], future: { v7_relativeSplatPath: true } },
+    { initialEntries: [entry] },
   )
-  const routerNode = <RouterProvider router={router} future={{ v7_startTransition: true }} />
+  const routerNode = <RouterProvider router={router} />
   return render(
     <QueryProvider client={qc}>
       <RefreshProvider>

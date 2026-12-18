@@ -44,12 +44,12 @@ function renderPage(entry = '/http-endpoints') {
       { path: '/http-endpoints', element: <HttpEndpoints /> },
       { path: '/http-endpoints/:name', element: <HttpEndpoints /> },
     ],
-    { initialEntries: [entry], future: { v7_relativeSplatPath: true } },
+    { initialEntries: [entry] },
   )
   render(
     <QueryProvider client={client}>
       <RefreshProvider>
-        <RouterProvider router={router} future={{ v7_startTransition: true }} />
+        <RouterProvider router={router} />
       </RefreshProvider>
     </QueryProvider>,
   )

@@ -20,11 +20,11 @@ function renderDialog(props: { actorId?: string; suggestedIds?: string[]; scheme
     [{ path: '/', element: (
       <InvokeActorDialog open onClose={vi.fn()} appKey="order" appId="order-app" actorType="Cart" {...props} />
     ) }],
-    { initialEntries: ['/'], future: { v7_relativeSplatPath: true } },
+    { initialEntries: ['/'] },
   )
   render(
     <QueryProvider client={client}>
-      <RouterProvider router={router} future={{ v7_startTransition: true }} />
+      <RouterProvider router={router} />
     </QueryProvider>,
   )
 }

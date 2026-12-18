@@ -42,12 +42,12 @@ function renderResourceDetail(kind: 'component' | 'configuration' = 'component',
       },
       { path: '/apps/:appId', element: <div data-testid="app-detail">app detail</div> },
     ],
-    { initialEntries: [`/${base}/${name}`], future: { v7_relativeSplatPath: true } },
+    { initialEntries: [`/${base}/${name}`] },
   )
   return render(
     <QueryProvider client={client}>
       <RefreshProvider>
-        <RouterProvider router={router} future={{ v7_startTransition: true }} />
+        <RouterProvider router={router} />
       </RefreshProvider>
     </QueryProvider>,
   )

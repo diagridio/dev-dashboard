@@ -59,7 +59,7 @@ describe('TopNav', () => {
     return render(
       <RefreshProvider>
         <ConnectionContext value={{ online: true }}>
-          <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+          <MemoryRouter>
             <TopNav theme="light" onThemeChange={noop} {...props} />
           </MemoryRouter>
         </ConnectionContext>

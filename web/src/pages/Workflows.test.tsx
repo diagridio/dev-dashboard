@@ -34,12 +34,12 @@ function renderAt(entry = '/workflows', retries = 0) {
       { path: '/workflows', element: <Workflows /> },
       { path: '/workflows/:appId/:instanceId', element: <div>detail</div> },
     ],
-    { initialEntries: [entry], future: { v7_relativeSplatPath: true } },
+    { initialEntries: [entry] },
   )
   return render(
     <QueryProvider client={client}>
       <RefreshProvider>
-        <RouterProvider router={router} future={{ v7_startTransition: true }} />
+        <RouterProvider router={router} />
       </RefreshProvider>
     </QueryProvider>,
   )

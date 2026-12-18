@@ -18,9 +18,9 @@ function renderBuilder() {
   server.use(http.get('/api/metadata/components', () => HttpResponse.json(bundle)))
   const router = createMemoryRouter(
     [{ path: '/components/new', element: <ComponentBuilder /> }, { path: '/components', element: <div>components list</div> }],
-    { initialEntries: ['/components/new'], future: { v7_relativeSplatPath: true } },
+    { initialEntries: ['/components/new'] },
   )
-  return render(<QueryProvider client={makeQueryClient()}><RouterProvider router={router} future={{ v7_startTransition: true }} /></QueryProvider>)
+  return render(<QueryProvider client={makeQueryClient()}><RouterProvider router={router} /></QueryProvider>)
 }
 
 describe('ComponentBuilder', () => {
